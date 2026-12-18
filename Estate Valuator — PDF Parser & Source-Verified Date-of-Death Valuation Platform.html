@@ -1,0 +1,2275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estate Valuator — PDF Parser &amp; Source-Verified Date-of-Death Valuation Platform</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              800: '#16243d',
+              900: '#0f172a',
+              950: '#080e1c',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Mozilla PDF.js v3.11.174 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- Tesseract.js v5 for Automatic Client-Side OCR Fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Drawer slide-in transition */
+    .drawer-panel {
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .drawer-closed {
+      transform: translateX(100%);
+    }
+    .drawer-open {
+      transform: translateX(0);
+    }
+
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- ==================== TOP HEADER & CASE METADATA ==================== -->
+  <header class="bg-navy-900 text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Brand, Privacy Badge & Actions -->
+      <div class="py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner shrink-0">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
+              Estate Valuator <span class="text-slate-400 font-normal hidden sm:inline">— PDF Parser &amp; Source-Verified DoD Valuation</span>
+            </h1>
+            <div class="flex flex-wrap items-center gap-2 mt-1">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                100% Client-Side • SSN Auto-Redacted
+              </span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                PDF.js + Tesseract OCR
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="loadSampleEstate()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+            Load Sample Estate &amp; Sample PDFs
+          </button>
+          <button onclick="exportMasterCSV()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition cursor-pointer">
+            Export CSV + Sources
+          </button>
+          <button onclick="openPrintableReport()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition cursor-pointer">
+            Printable Form 706 Report
+          </button>
+          <button onclick="requestResetWorkspace()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-800/60 transition cursor-pointer">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Case Metadata Bar -->
+      <div class="py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+        <div class="lg:col-span-3">
+          <label for="metaEstateName" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Estate Name</label>
+          <input id="metaEstateName" type="text" placeholder="e.g., Estate of Eleanor V. Whitmore"
+            class="w-full rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="lg:col-span-2">
+          <label for="metaDecedent" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Decedent Name</label>
+          <input id="metaDecedent" type="text" placeholder="Eleanor V. Whitmore"
+            class="w-full rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="lg:col-span-2">
+          <label for="metaDoD" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Date of Death (DOD)</label>
+          <input id="metaDoD" type="date"
+            class="w-full rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-1.5 text-xs sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums" />
+        </div>
+        <!-- Automatic NYSE Weekend/Holiday Rule Detector -->
+        <div class="sm:col-span-2 lg:col-span-5">
+          <div id="valuationDateBanner" class="rounded-lg bg-slate-800/70 border border-slate-700/80 px-3.5 py-2 text-xs"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 Navigation Tabs -->
+    <div class="bg-navy-950/70 border-t border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <nav class="flex space-x-1 overflow-x-auto py-1.5" aria-label="Primary Tabs">
+          <button data-tab="upload" onclick="switchTab('upload')" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer flex items-center gap-2">
+            1. Upload &amp; Parse PDFs
+            <span id="badgeQueueCount" class="px-1.5 py-0.5 text-[11px] rounded-full bg-amber-500/20 text-amber-300 tabular-nums">0</span>
+          </button>
+          <button data-tab="ledger" onclick="switchTab('ledger')" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer flex items-center gap-2">
+            2. Master Ledger &amp; Valuation
+            <span id="badgeLedgerCount" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200 tabular-nums">0</span>
+          </button>
+          <button data-tab="sources" onclick="switchTab('sources')" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer flex items-center gap-2">
+            3. Sources &amp; Verification Log
+            <span id="badgeDocsCount" class="px-1.5 py-0.5 text-[11px] rounded-full bg-blue-500/20 text-blue-300 tabular-nums">0</span>
+          </button>
+          <button data-tab="reports" onclick="switchTab('reports')" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer flex items-center gap-2">
+            4. Reports &amp; Audit Trail
+            <span id="badgeAuditCount" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200 tabular-nums">0</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ==================== TAB 1: UPLOAD & PARSE PDFS ==================== -->
+    <section id="tab-upload" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Dropzone, OCR Controls & Manual Paste -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Upload Financial Statements (PDF, CSV, TXT)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Extracts text via PDF.js, renders page images for visual audit, and automatically falls back to Tesseract.js OCR on scanned pages.</p>
+            </div>
+
+            <!-- Drag & Drop Zone -->
+            <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-6 text-center transition cursor-pointer bg-slate-50/70">
+              <input id="fileInput" type="file" accept=".pdf,.csv,.txt" multiple class="hidden" />
+              <svg class="w-10 h-10 mx-auto text-blue-500 mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              <p class="text-sm font-semibold text-slate-800">Drop PDF / CSV / TXT statements here</p>
+              <p class="text-xs text-slate-500 mt-1">or <span class="text-blue-600 font-medium underline">browse files</span> (multiple files supported)</p>
+            </div>
+
+            <!-- OCR Toggle -->
+            <div class="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <div>
+                <p class="text-xs font-semibold text-slate-800">Force OCR on All PDF Pages</p>
+                <p class="text-[11px] text-slate-500">Auto-OCR already triggers if a page has &lt;40 text chars.</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="forceOcrToggle" type="checkbox" class="sr-only peer" />
+                <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+
+            <!-- Live Processing / OCR Progress Bar -->
+            <div id="parseProgressBox" class="hidden p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span id="parseProgressLabel" class="font-semibold text-blue-900">Parsing PDF...</span>
+                <span id="parseProgressPct" class="font-mono font-semibold text-blue-700 tabular-nums">0%</span>
+              </div>
+              <div class="w-full bg-blue-200/70 rounded-full h-2 overflow-hidden">
+                <div id="parseProgressBar" class="bg-blue-600 h-2 rounded-full transition-all duration-200" style="width: 0%"></div>
+              </div>
+              <p id="parseProgressSub" class="text-[11px] text-blue-800"></p>
+            </div>
+
+            <!-- Manual Quick-Add / Paste Raw Text Fallback -->
+            <details class="group border border-slate-200 rounded-xl overflow-hidden">
+              <summary class="px-4 py-2.5 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer flex items-center justify-between select-none">
+                <span>Manual Quick-Add / Paste Raw Text Fallback</span>
+                <span class="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+              </summary>
+              <div class="p-3.5 space-y-2.5 bg-white">
+                <input id="pasteSourceName" type="text" placeholder="Source label (e.g., Edge_PDF_Snippet.pdf)" value="Manual_Paste_Snippet.txt"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+                <textarea id="pasteRawInput" rows="5" placeholder="Paste statement lines (e.g., JPM Acct 4821 | SSN 123-45-6789&#10;AAPL Apple Inc. | 150 shs | $180.50 | $27,075.00)"
+                  class="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+                <div class="flex justify-between gap-2">
+                  <button onclick="insertDemoPasteSnippet()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Insert Demo Text</button>
+                  <button onclick="parseManualPaste()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">Parse Snippet</button>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Uploaded Documents List -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-600">Uploaded Source Documents</h3>
+              <span id="uploadedDocsSummary" class="text-[11px] font-medium text-slate-500 tabular-nums">0 files</span>
+            </div>
+            <div id="uploadedDocsList" class="divide-y divide-slate-100 max-h-64 overflow-y-auto text-xs">
+              <div class="p-5 text-center text-slate-400">No documents uploaded yet.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Extraction Review Queue -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold text-slate-900">Extraction Review Queue</h2>
+                <p class="text-xs text-slate-500">Verify extracted holdings against their exact PDF page before approving into the Master Ledger.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="approveAllQueue()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer">
+                  Approve All
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th class="px-4 py-3 text-left">Institution &amp; Security</th>
+                    <th class="px-3 py-3 text-right">Qty / Par</th>
+                    <th class="px-3 py-3 text-right">DOD Value</th>
+                    <th class="px-3 py-3 text-left">Source Citation</th>
+                    <th class="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="reviewQueueBody" class="divide-y divide-slate-100 bg-white">
+                  <tr>
+                    <td colspan="5" class="px-5 py-12 text-center text-slate-400">
+                      Upload a PDF/CSV statement or click <strong>"Load Sample Estate &amp; Sample PDFs"</strong> to populate the review queue.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Unmapped Lines Fallback Helper (shown when a PDF has text lines that didn't auto-match) -->
+          <div id="unmappedLinesPanel" class="hidden bg-amber-50/70 rounded-xl border border-amber-200 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-semibold text-amber-900">Unmapped PDF Text Lines (1-Click Map to Holding)</h3>
+                <p class="text-[11px] text-amber-800">Non-standard statement layout? Click "+ Map" on any line below to create a source-cited holding.</p>
+              </div>
+              <button onclick="document.getElementById('unmappedLinesPanel').classList.add('hidden')" class="text-xs text-amber-700 hover:underline cursor-pointer">Hide</button>
+            </div>
+            <div id="unmappedLinesList" class="max-h-48 overflow-y-auto space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: MASTER LEDGER & VALUATION ==================== -->
+    <section id="tab-ledger" class="tab-panel hidden space-y-5">
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Gross Estate DOD Value</p>
+          <p id="kpiTotalGross" class="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">$0.00</p>
+          <p id="kpiAccruedSub" class="mt-0.5 text-xs text-indigo-600 tabular-nums">Includes $0.00 accrued interest</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Approved vs Pending Value</p>
+          <p id="kpiApprovedVal" class="mt-1.5 text-xl font-bold text-emerald-700 tabular-nums">$0.00</p>
+          <p id="kpiPendingVal" class="mt-0.5 text-xs text-amber-600 tabular-nums">Pending review: $0.00</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Holdings Count</p>
+          <p id="kpiHoldingsCount" class="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+          <p id="kpiHoldingsSub" class="mt-0.5 text-xs text-slate-500 tabular-nums">0 approved • 0 pending</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Documents Cited</p>
+          <p id="kpiDocsCited" class="mt-1.5 text-2xl font-bold text-blue-700 tabular-nums">0</p>
+          <p id="kpiSsnRedacted" class="mt-0.5 text-xs text-emerald-700 tabular-nums">0 SSNs auto-redacted</p>
+        </div>
+      </div>
+
+      <!-- Search, Filter & Add Bar -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5 flex-1">
+          <input id="ledgerSearch" type="text" placeholder="Search security, ticker, CUSIP, institution, source file..."
+            class="flex-1 min-w-[220px] max-w-sm rounded-lg border border-slate-300 px-3 py-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          <select id="ledgerFilterClass" class="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <option value="ALL">All Asset Classes</option>
+            <option value="Equity">Equity</option>
+            <option value="ETF/Mutual Fund">ETF/Mutual Fund</option>
+            <option value="Municipal/Corporate Bond">Municipal/Corporate Bond</option>
+            <option value="Cash/Deposit">Cash/Deposit</option>
+            <option value="Retirement/IRA">Retirement/IRA</option>
+          </select>
+          <select id="ledgerFilterStatus" class="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <option value="ALL">All Statuses</option>
+            <option value="Approved">Approved</option>
+            <option value="Pending">Pending</option>
+            <option value="Flagged">Flagged</option>
+          </select>
+        </div>
+        <button onclick="openEditHoldingModal(null)" class="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition cursor-pointer shrink-0">
+          + Add Holding Manually
+        </button>
+      </div>
+
+      <!-- Master Holdings Table -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3 text-left">Institution / Acct</th>
+                <th class="px-3 py-3 text-left">Security / Ticker / CUSIP</th>
+                <th class="px-3 py-3 text-right">Qty / Par</th>
+                <th class="px-3 py-3 text-right">DOD Unit Price</th>
+                <th class="px-3 py-3 text-right">Accrued Int.</th>
+                <th class="px-3 py-3 text-right">Total DOD FMV</th>
+                <th class="px-3 py-3 text-left">Valuation Basis</th>
+                <th class="px-3 py-3 text-left">Source Badge</th>
+                <th class="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="masterLedgerBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SOURCES & VERIFICATION LOG ==================== -->
+    <section id="tab-sources" class="tab-panel hidden space-y-6">
+      <!-- 1. Document Sources Table -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+          <h2 class="text-sm font-semibold text-slate-900">1. Document Sources Inventory</h2>
+          <p class="text-xs text-slate-500">Every uploaded PDF/CSV statement, extraction method, OCR status, and SSN redaction count.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3 text-left">Document File Name</th>
+                <th class="px-4 py-3 text-right">Pages</th>
+                <th class="px-4 py-3 text-center">OCR Used</th>
+                <th class="px-4 py-3 text-right">Items Pulled</th>
+                <th class="px-4 py-3 text-right">SSNs Redacted</th>
+                <th class="px-4 py-3 text-right">Full Extracted Text</th>
+              </tr>
+            </thead>
+            <tbody id="docSourcesTableBody" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2. Line-by-Line Data Provenance Matrix -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+          <h2 class="text-sm font-semibold text-slate-900">2. Line-by-Line Data Provenance Matrix</h2>
+          <p class="text-xs text-slate-500">Complete auditability: every holding mapped to its exact source file, page #, verbatim snippet, valuation formula, and external market verification link.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3 text-left">Holding &amp; DOD FMV</th>
+                <th class="px-3 py-3 text-left">Source File &amp; Page</th>
+                <th class="px-3 py-3 text-left">Verbatim Extracted Snippet</th>
+                <th class="px-3 py-3 text-left">Regulatory Rule &amp; Formula</th>
+                <th class="px-4 py-3 text-right">Verify Work</th>
+              </tr>
+            </thead>
+            <tbody id="provenanceMatrixBody" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3. Regulatory & Pricing References -->
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+        <h2 class="text-sm font-semibold text-slate-900 mb-3">3. Regulatory &amp; Pricing References (IRS Form 706)</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <a href="https://www.ecfr.gov/current/title-26/chapter-I/subchapter-B/part-20/section-20.2031-2" target="_blank" rel="noopener noreferrer"
+            class="p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition block">
+            <p class="font-semibold text-blue-700">26 CFR § 20.2031-2 ↗</p>
+            <p class="text-slate-600 mt-1">Valuation of stocks &amp; bonds: Mean of High/Low on DOD, or inverse-distance weighted average across nearest trading days for weekends/holidays.</p>
+          </a>
+          <a href="https://www.ecfr.gov/current/title-26/chapter-I/subchapter-B/part-20/section-20.2031-4" target="_blank" rel="noopener noreferrer"
+            class="p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition block">
+            <p class="font-semibold text-blue-700">26 CFR § 20.2031-4 ↗</p>
+            <p class="text-slate-600 mt-1">Valuation of notes &amp; fixed income: Unpaid principal plus accrued interest computed through the Date of Death.</p>
+          </a>
+          <a href="https://www.ecfr.gov/current/title-26/chapter-I/subchapter-B/part-20/section-20.2031-5" target="_blank" rel="noopener noreferrer"
+            class="p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition block">
+            <p class="font-semibold text-blue-700">26 CFR § 20.2031-5 ↗</p>
+            <p class="text-slate-600 mt-1">Valuation of cash on hand or on deposit: Full bank/money-market balance on Date of Death plus accrued interest.</p>
+          </a>
+          <a href="https://www.irs.gov/forms-pubs/about-form-706" target="_blank" rel="noopener noreferrer"
+            class="p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition block">
+            <p class="font-semibold text-blue-700">IRS Form 706 Instructions ↗</p>
+            <p class="text-slate-600 mt-1">United States Estate (and Generation-Skipping Transfer) Tax Return — Schedules B (Stocks/Bonds) &amp; C (Mortgages, Notes, Cash).</p>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: REPORTS & AUDIT TRAIL ==================== -->
+    <section id="tab-reports" class="tab-panel hidden space-y-6">
+      <!-- Export Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">Download Master Ledger + Sources (CSV)</h3>
+            <p class="text-xs text-slate-500 mt-1">Exports all holdings with full provenance columns: Source File, Page #, Extraction Method, Raw Snippet, Valuation Rule, Valuation Formula, and Verification URL.</p>
+          </div>
+          <button onclick="exportMasterCSV()" class="w-full sm:w-auto self-start px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer">
+            Download CSV Spreadsheet
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">Printable Form 706 Valuation &amp; Source Verification Report</h3>
+            <p class="text-xs text-slate-500 mt-1">Opens a clean, print/PDF-ready report containing the Executive Summary, Master Holdings Schedule, and Full Source &amp; Formula Appendix for independent review.</p>
+          </div>
+          <button onclick="openPrintableReport()" class="w-full sm:w-auto self-start px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition cursor-pointer">
+            Generate Printable Report
+          </button>
+        </div>
+      </div>
+
+      <!-- Chronological Audit Trail -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Chronological Security &amp; Audit Trail</h2>
+            <p class="text-xs text-slate-500">Every PDF upload, OCR run, SSN redaction, edit, approval, and export is logged locally.</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3 text-left">Timestamp</th>
+                <th class="px-4 py-3 text-left">Category</th>
+                <th class="px-4 py-3 text-left">Action</th>
+                <th class="px-4 py-3 text-left">Details</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== SLIDE-OVER SOURCE VERIFICATION DRAWER ==================== -->
+  <div id="sourceDrawerBackdrop" onclick="closeSourceDrawer()" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-xs no-print"></div>
+  <aside id="sourceDrawer" class="fixed inset-y-0 right-0 z-50 w-full max-w-2xl bg-white shadow-2xl border-l border-slate-200 flex flex-col drawer-panel drawer-closed no-print">
+    <!-- Drawer Header -->
+    <div class="px-6 py-4 bg-navy-900 text-white flex items-center justify-between shrink-0">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-400/30">Source Verification</span>
+          <span id="drawerFileBadge" class="text-xs font-mono text-slate-300"></span>
+        </div>
+        <h3 id="drawerHoldingTitle" class="text-sm sm:text-base font-bold mt-1">Inspecting Source</h3>
+      </div>
+      <button onclick="closeSourceDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- Drawer Body -->
+    <div class="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+      <!-- PDF Page Visual Preview -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Rendered Source Document Page</h4>
+          <button id="drawerZoomBtn" onclick="toggleDrawerZoom()" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer">
+            Zoom In
+          </button>
+        </div>
+        <div id="drawerImageContainer" class="rounded-xl border border-slate-200 bg-slate-100 p-2 overflow-auto max-h-80 flex items-center justify-center">
+          <p class="text-slate-400 py-8">No rendered PDF image available for this entry.</p>
+        </div>
+      </div>
+
+      <!-- Highlighted Verbatim Snippet -->
+      <div class="space-y-1.5">
+        <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Verbatim Extracted Text Snippet (SSN-Redacted)</h4>
+        <pre id="drawerRawSnippet" class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-mono text-[11px] whitespace-pre-wrap leading-relaxed"></pre>
+      </div>
+
+      <!-- Extraction & Normalization Metadata -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <p class="text-[10px] font-semibold uppercase text-slate-500">Extraction Method &amp; Rule</p>
+          <p id="drawerMethodRule" class="mt-1 font-medium text-slate-900"></p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <p class="text-[10px] font-semibold uppercase text-slate-500">Institution Normalization</p>
+          <p id="drawerInstNorm" class="mt-1 font-medium text-slate-900"></p>
+        </div>
+      </div>
+
+      <!-- Date-of-Death Valuation Formula Breakdown -->
+      <div class="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="font-semibold text-blue-950 uppercase tracking-wider text-[11px]">Date-of-Death Valuation Formula</h4>
+          <span id="drawerTotalFmv" class="text-sm font-bold text-blue-900 tabular-nums"></span>
+        </div>
+        <p id="drawerValSource" class="text-blue-900 font-medium"></p>
+        <div id="drawerValFormula" class="p-2.5 rounded-lg bg-white border border-blue-200 font-mono text-[11px] text-slate-800"></div>
+      </div>
+
+      <!-- External Market & Regulatory Verification Links -->
+      <div class="space-y-2">
+        <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Independent External Verification</h4>
+        <div id="drawerExternalLinks" class="flex flex-wrap gap-2"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== INLINE DOD VALUATION & EDIT HOLDING MODAL ==================== -->
+  <div id="holdingModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[92vh] overflow-y-auto">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="holdingModalTitle" class="text-sm sm:text-base font-semibold text-slate-900">Edit Holding &amp; DOD Valuation Calculator</h3>
+        <button onclick="closeHoldingModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">✕</button>
+      </div>
+
+      <form id="holdingForm" onsubmit="saveHoldingModal(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="mHoldingId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Institution *</label>
+            <input id="mInstitution" required type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Account Last-4 *</label>
+            <input id="mAccount" required type="text" placeholder="****1234" class="w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Asset Class *</label>
+            <select id="mAssetClass" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <option value="Equity">Equity</option>
+              <option value="ETF/Mutual Fund">ETF/Mutual Fund</option>
+              <option value="Municipal/Corporate Bond">Municipal/Corporate Bond</option>
+              <option value="Cash/Deposit">Cash/Deposit</option>
+              <option value="Retirement/IRA">Retirement/IRA</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Ticker or 9-Char CUSIP</label>
+            <input id="mTicker" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 uppercase font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-medium text-slate-700 mb-1">Security Description *</label>
+            <input id="mSecurityName" required type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Quantity / Shares / Par *</label>
+            <input id="mQuantity" required type="number" step="any" oninput="recalcModalFormula()" class="w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">DOD Unit Price ($) *</label>
+            <input id="mUnitPrice" required type="number" step="any" oninput="recalcModalFormula()" class="w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Accrued Interest / Divs ($)</label>
+            <input id="mAccrued" type="number" step="any" value="0" oninput="recalcModalFormula()" class="w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Status</label>
+            <select id="mStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <option value="Pending">Pending</option>
+              <option value="Approved">Approved</option>
+              <option value="Flagged">Flagged</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Inline IRS Form 706 Pricing Helper -->
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-slate-800">IRS Form 706 Valuation Calculator</span>
+            <select id="mCalcMode" onchange="toggleModalCalcMode()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+              <option value="direct">Direct Unit Price / Statement Balance</option>
+              <option value="highlow">26 CFR § 20.2031-2(b)(1) Mean of High / Low</option>
+              <option value="weekend">Weekend/Holiday Inverse-Weighted Mean (Fri/Mon)</option>
+              <option value="bond">Bond Clean Price + 30/360 Accrued Interest</option>
+            </select>
+          </div>
+
+          <div id="calcFieldsHighLow" class="hidden grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-600 mb-1">DOD High ($)</label>
+              <input id="mHigh" type="number" step="any" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">DOD Low ($)</label>
+              <input id="mLow" type="number" step="any" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white tabular-nums" />
+            </div>
+          </div>
+
+          <div id="calcFieldsWeekend" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-slate-600 mb-1">Prior Mean ($)</label>
+              <input id="mPriorMean" type="number" step="any" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">Next Mean ($)</label>
+              <input id="mNextMean" type="number" step="any" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">Days Before</label>
+              <input id="mDaysBefore" type="number" min="1" value="1" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">Days After</label>
+              <input id="mDaysAfter" type="number" min="1" value="2" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+          </div>
+
+          <div id="calcFieldsBond" class="hidden grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-slate-600 mb-1">Coupon Rate (%)</label>
+              <input id="mBondCoupon" type="number" step="0.05" value="4.5" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">Days Accrued</label>
+              <input id="mBondDays" type="number" min="0" value="90" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-slate-600 mb-1">Clean Price (% Par)</label>
+              <input id="mBondCleanPct" type="number" step="0.01" value="101.25" oninput="applyCalcHelper()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white tabular-nums" />
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <span id="mFormulaPreview" class="font-mono text-[11px] text-slate-700">Formula preview...</span>
+            <span id="mTotalPreview" class="text-sm font-bold text-blue-700 tabular-nums shrink-0">$0.00</span>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeHoldingModal()" class="px-4 py-2 rounded-lg font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">Save Holding</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== DOCUMENT FULL TEXT VIEWER MODAL ==================== -->
+  <div id="docTextModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 id="docTextModalTitle" class="text-sm font-semibold text-slate-900">Extracted Document Text</h3>
+          <p class="text-[11px] text-slate-500">All SSNs/TINs have been redacted client-side.</p>
+        </div>
+        <button onclick="closeDocTextModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">✕</button>
+      </div>
+      <div id="docTextModalBody" class="p-5 overflow-y-auto space-y-4 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- ==================== CONFIRMATION MODAL (NO NATIVE CONFIRM) ==================== -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6">
+      <h3 id="confirmTitle" class="text-base font-semibold text-slate-900">Confirm Action</h3>
+      <p id="confirmMessage" class="mt-2 text-xs text-slate-600 leading-relaxed"></p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Cancel</button>
+        <button id="confirmOkBtn" class="px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATIONS ==================== -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm no-print"></div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    // Configure PDF.js Worker
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // ==================== STATE ====================
+    const STORAGE_KEY = 'estate_valuator_source_verified_v2';
+
+    // In-memory store for rendered PDF page images (data URLs) & full page text
+    // Structure: { [fileName]: { fileName, pageCount, ocrUsed, ssnRedactedCount, itemsExtracted, pages: { [pageNum]: { text, imageDataUrl, method } } } }
+    const documentStore = {};
+
+    let appState = {
+      caseMeta: {
+        estateName: '',
+        decedentName: '',
+        dateOfDeath: new Date().toISOString().split('T')[0]
+      },
+      holdings: [], // Includes both Pending (Review Queue) and Approved/Flagged (Master Ledger)
+      documentsMeta: [], // Serializable summary of uploaded docs
+      auditLog: []
+    };
+
+    let unmappedLinesBuffer = [];
+    let currentTab = 'upload';
+    let drawerZoomed = false;
+    let pendingConfirmCallback = null;
+
+    // ==================== INSTITUTION & FINANCIAL ABBREVIATION EXPANSION ====================
+    const ABBREV_MAP = {
+      'JPM': 'JPMorgan Chase',
+      'BOA': 'Bank of America',
+      'BOFA': 'Bank of America',
+      'WF': 'Wells Fargo',
+      'FID': 'Fidelity Investments',
+      'FMR': 'Fidelity Investments',
+      'SCHW': 'Charles Schwab',
+      'VANG': 'Vanguard',
+      'MS': 'Morgan Stanley',
+      'ML': 'Merrill Lynch',
+      'CITI': 'Citibank',
+      'TD': 'TD Bank',
+      'BNY': 'BNY Mellon',
+      'MUNI': 'Municipal Bond',
+      'GO': 'General Obligation',
+      'REV': 'Revenue Bond',
+      'IRA': 'Individual Retirement Account',
+      '5498': 'Form 5498 (IRA Fair Market Value)',
+      '1099-R': 'Form 1099-R (Retirement Distribution)',
+      '1099-DIV': 'Form 1099-DIV (Dividends)',
+      '1099-INT': 'Form 1099-INT (Interest)'
+    };
+
+    function expandAbbreviation(text) {
+      let expanded = text;
+      let matchedOriginal = null;
+      Object.entries(ABBREV_MAP).forEach(([abbr, full]) => {
+        const regex = new RegExp(`\\b${abbr}\\b`, 'gi');
+        if (regex.test(expanded)) {
+          matchedOriginal = matchedOriginal ? `${matchedOriginal}, ${abbr}` : abbr;
+          expanded = expanded.replace(regex, full);
+        }
+      });
+      return { expanded, matchedOriginal };
+    }
+
+    // ==================== SSN / TIN AUTO-REDACTION ====================
+    function redactSSNs(rawText) {
+      let count = 0;
+      let text = String(rawText || '');
+      // Pattern 1: XXX-XX-XXXX
+      text = text.replace(/\b\d{3}-\d{2}-\d{4}\b/g, () => { count++; return '[REDACTED-SSN]'; });
+      // Pattern 2: XXX XX XXXX
+      text = text.replace(/\b\d{3}\s\d{2}\s\d{4}\b/g, () => { count++; return '[REDACTED-SSN]'; });
+      // Pattern 3: SSN/TIN: XXXXXXXXX
+      text = text.replace(/\b(SSN|TIN|Tax\s*ID)\s*[:#]?\s*\d{9}\b/gi, (m, lbl) => { count++; return `${lbl}: [REDACTED-SSN]`; });
+      return { text, count };
+    }
+
+    function maskAccount(raw) {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (!digits) return '****0000';
+      return '****' + digits.slice(-4).padStart(4, '0');
+    }
+
+    // ==================== NYSE HOLIDAY & WEEKEND DETECTOR (26 CFR § 20.2031-2) ====================
+    function getNYSEHolidays(year) {
+      const h = {};
+      const fmt = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const addObs = (m, d, name) => {
+        const dt = new Date(Date.UTC(year, m - 1, d));
+        const dow = dt.getUTCDay();
+        if (dow === 6) {
+          const obs = new Date(Date.UTC(year, m - 1, d - 1));
+          h[fmt(obs.getUTCFullYear(), obs.getUTCMonth() + 1, obs.getUTCDate())] = `${name} (Observed)`;
+        } else if (dow === 0) {
+          const obs = new Date(Date.UTC(year, m - 1, d + 1));
+          h[fmt(obs.getUTCFullYear(), obs.getUTCMonth() + 1, obs.getUTCDate())] = `${name} (Observed)`;
+        } else {
+          h[fmt(year, m, d)] = name;
+        }
+      };
+      const nth = (m, wd, n) => {
+        const first = new Date(Date.UTC(year, m - 1, 1));
+        return 1 + ((wd - first.getUTCDay() + 7) % 7) + (n - 1) * 7;
+      };
+      const last = (m, wd) => {
+        const end = new Date(Date.UTC(year, m, 0));
+        return end.getUTCDate() - ((end.getUTCDay() - wd + 7) % 7);
+      };
+
+      addObs(1, 1, "New Year's Day");
+      h[fmt(year, 1, nth(1, 1, 3))] = 'MLK Jr. Day';
+      h[fmt(year, 2, nth(2, 1, 3))] = "Presidents' Day";
+      h[fmt(year, 5, last(5, 1))] = 'Memorial Day';
+      if (year >= 2022) addObs(6, 19, 'Juneteenth');
+      addObs(7, 4, 'Independence Day');
+      h[fmt(year, 9, nth(9, 1, 1))] = 'Labor Day';
+      h[fmt(year, 11, nth(11, 4, 4))] = 'Thanksgiving Day';
+      addObs(12, 25, 'Christmas Day');
+      return h;
+    }
+
+    function evaluateValuationDate(dateStr) {
+      if (!dateStr) return null;
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      const holidays = { ...getNYSEHolidays(y - 1), ...getNYSEHolidays(y), ...getNYSEHolidays(y + 1) };
+      const fmt = (x) => `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`;
+      const checkNonTrading = (x) => {
+        const dow = x.getUTCDay();
+        const k = fmt(x);
+        if (dow === 0) return 'Sunday (Weekend)';
+        if (dow === 6) return 'Saturday (Weekend)';
+        if (holidays[k]) return `NYSE Holiday: ${holidays[k]}`;
+        return null;
+      };
+      const reason = checkNonTrading(dt);
+      let prior = new Date(dt), next = new Date(dt);
+      if (reason) {
+        do { prior.setUTCDate(prior.getUTCDate() - 1); } while (checkNonTrading(prior));
+        do { next.setUTCDate(next.getUTCDate() + 1); } while (checkNonTrading(next));
+      }
+      return { dateStr, isTradingDay: !reason, reason, priorTradingDay: fmt(prior), nextTradingDay: fmt(next) };
+    }
+
+    function renderValuationDateBanner() {
+      const banner = document.getElementById('valuationDateBanner');
+      const info = evaluateValuationDate(appState.caseMeta.dateOfDeath);
+      if (!info) {
+        banner.innerHTML = `<span class="text-slate-400">Select a Date of Death to apply 26 CFR § 20.2031-2 trading-day rules.</span>`;
+        return;
+      }
+      if (info.isTradingDay) {
+        banner.className = 'rounded-lg bg-emerald-950/50 border border-emerald-700/60 px-3.5 py-2 text-xs';
+        banner.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-emerald-300">Active NYSE Trading Day</span>
+            <span class="font-mono text-emerald-200 tabular-nums">${info.dateStr}</span>
+          </div>
+          <p class="text-slate-300 mt-0.5">26 CFR § 20.2031-2(b)(1): Use Mean of High &amp; Low on <strong class="text-white">${info.dateStr}</strong>.</p>`;
+      } else {
+        banner.className = 'rounded-lg bg-amber-950/60 border border-amber-600/60 px-3.5 py-2 text-xs';
+        banner.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-amber-300">Non-Trading Day (${info.reason})</span>
+            <span class="text-amber-200 tabular-nums">Prior: <strong>${info.priorTradingDay}</strong></span>
+          </div>
+          <p class="text-slate-300 mt-0.5">26 CFR § 20.2031-2: Inverse-weighted mean of <strong class="text-white">${info.priorTradingDay}</strong> &amp; <strong class="text-white">${info.nextTradingDay}</strong>.</p>`;
+      }
+    }
+
+    // ==================== VERIFICATION URL GENERATOR ====================
+    function buildVerificationUrl(tickerOrCusip, assetClass) {
+      const code = (tickerOrCusip || '').trim().toUpperCase();
+      if (/^[0-9A-Z]{9}$/.test(code) && (assetClass.includes('Bond') || /\d/.test(code))) {
+        return {
+          label: 'MSRB EMMA (CUSIP)',
+          url: `https://emma.msrb.org/Security/Details/${encodeURIComponent(code)}`
+        };
+      }
+      if (code && /^[A-Z]{1,5}(\.[A-Z])?$/.test(code) && (assetClass === 'Equity' || assetClass === 'ETF/Mutual Fund')) {
+        return {
+          label: 'Yahoo Finance Historical',
+          url: `https://finance.yahoo.com/quote/${encodeURIComponent(code)}/history/`
+        };
+      }
+      return {
+        label: 'eCFR 26 CFR § 20.2031-2',
+        url: 'https://www.ecfr.gov/current/title-26/chapter-I/subchapter-B/part-20/section-20.2031-2'
+      };
+    }
+
+    // ==================== CLIENT-SIDE PDF.JS + TESSERACT OCR PIPELINE ====================
+    async function handleFilesUpload(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      const forceOcr = document.getElementById('forceOcrToggle').checked;
+      const progressBox = document.getElementById('parseProgressBox');
+      const progressLabel = document.getElementById('parseProgressLabel');
+      const progressPct = document.getElementById('parseProgressPct');
+      const progressBar = document.getElementById('parseProgressBar');
+      const progressSub = document.getElementById('parseProgressSub');
+
+      progressBox.classList.remove('hidden');
+
+      for (const file of files) {
+        const ext = file.name.split('.').pop().toLowerCase();
+        try {
+          if (ext === 'pdf') {
+            await processPDFFile(file, forceOcr, (label, pct, sub) => {
+              progressLabel.textContent = label;
+              progressPct.textContent = `${Math.round(pct)}%`;
+              progressBar.style.width = `${Math.round(pct)}%`;
+              progressSub.textContent = sub || '';
+            });
+          } else {
+            progressLabel.textContent = `Parsing ${file.name}...`;
+            progressPct.textContent = '50%';
+            progressBar.style.width = '50%';
+            const rawText = await file.text();
+            processTextDocument(file.name, rawText, ext === 'csv' ? 'CSV Import' : 'Text Import');
+            progressPct.textContent = '100%';
+            progressBar.style.width = '100%';
+          }
+        } catch (err) {
+          console.error(err);
+          showToast(`Error parsing ${file.name}: ${err.message}`, 'error');
+        }
+      }
+
+      setTimeout(() => progressBox.classList.add('hidden'), 1200);
+      renderAll();
+    }
+
+    async function processPDFFile(file, forceOcr, onProgress) {
+      if (!window.pdfjsLib) throw new Error('PDF.js library failed to load.');
+
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const totalPages = pdf.numPages;
+
+      const docEntry = {
+        fileName: file.name,
+        pageCount: totalPages,
+        ocrUsed: false,
+        ssnRedactedCount: 0,
+        itemsExtracted: 0,
+        pages: {}
+      };
+      documentStore[file.name] = docEntry;
+
+      let totalExtracted = 0;
+
+      for (let p = 1; p <= totalPages; p++) {
+        const basePct = ((p - 1) / totalPages) * 100;
+        onProgress(`Reading ${file.name} — Page ${p} of ${totalPages}`, basePct + 5, 'Extracting embedded PDF text layer...');
+
+        const page = await pdf.getPage(p);
+        const textContent = await page.getTextContent();
+
+        // Reconstruct lines using Y-coordinates so table rows stay intact
+        const linesByY = {};
+        textContent.items.forEach(item => {
+          const y = Math.round(item.transform[5] / 4) * 4;
+          if (!linesByY[y]) linesByY[y] = [];
+          linesByY[y].push({ x: item.transform[4], str: item.str });
+        });
+        const sortedYs = Object.keys(linesByY).map(Number).sort((a, b) => b - a);
+        let pageText = sortedYs.map(y =>
+          linesByY[y].sort((a, b) => a.x - b.x).map(i => i.str).join(' ').replace(/\s+/g, ' ').trim()
+        ).filter(Boolean).join('\n');
+
+        // Render PDF page to offscreen canvas for visual verification & OCR
+        const viewport = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        const imageDataUrl = canvas.toDataURL('image/png');
+
+        let extractionMethod = 'PDF Text Layer';
+
+        // Automatic Tesseract.js OCR fallback if embedded text < 40 chars OR Force OCR is enabled
+        if ((pageText.trim().length < 40 || forceOcr) && window.Tesseract) {
+          docEntry.ocrUsed = true;
+          extractionMethod = 'Tesseract OCR';
+          onProgress(`Running OCR on ${file.name} — Page ${p}/${totalPages}`, basePct + 15, 'Initializing Tesseract.js OCR engine...');
+          const ocrResult = await Tesseract.recognize(imageDataUrl, 'eng', {
+            logger: m => {
+              if (m.status === 'recognizing text') {
+                const subPct = basePct + 15 + (m.progress * (80 / totalPages));
+                onProgress(`OCR Scanning ${file.name} — Page ${p}/${totalPages}`, subPct, `Recognizing text (${Math.round(m.progress * 100)}%)...`);
+              }
+            }
+          });
+          pageText = ocrResult.data.text || '';
+        }
+
+        // Immediate SSN Redaction
+        const redacted = redactSSNs(pageText);
+        docEntry.ssnRedactedCount += redacted.count;
+        docEntry.pages[p] = { text: redacted.text, imageDataUrl, method: extractionMethod };
+
+        // Parse structured holdings from this page
+        const found = extractHoldingsFromPageText(redacted.text, file.name, p, extractionMethod);
+        totalExtracted += found.length;
+      }
+
+      docEntry.itemsExtracted = totalExtracted;
+      upsertDocumentMeta(docEntry);
+
+      if (docEntry.ssnRedactedCount > 0) {
+        logAudit('PRIVACY', 'SSN Auto-Redacted', `Redacted ${docEntry.ssnRedactedCount} SSN/TIN pattern(s) from ${file.name}.`);
+      }
+      logAudit('UPLOAD', 'Parsed PDF Statement', `${file.name} (${totalPages} page(s), OCR: ${docEntry.ocrUsed ? 'Yes' : 'No'}) — extracted ${totalExtracted} holding(s).`);
+      saveState();
+      showToast(`Parsed ${file.name}: ${totalExtracted} holding(s) added to Review Queue.`, totalExtracted ? 'success' : 'warning');
+    }
+
+    function processTextDocument(fileName, rawText, method) {
+      const redacted = redactSSNs(rawText);
+      const docEntry = {
+        fileName,
+        pageCount: 1,
+        ocrUsed: false,
+        ssnRedactedCount: redacted.count,
+        itemsExtracted: 0,
+        pages: { 1: { text: redacted.text, imageDataUrl: null, method } }
+      };
+      documentStore[fileName] = docEntry;
+
+      const found = extractHoldingsFromPageText(redacted.text, fileName, 1, method);
+      docEntry.itemsExtracted = found.length;
+      upsertDocumentMeta(docEntry);
+
+      if (redacted.count > 0) {
+        logAudit('PRIVACY', 'SSN Auto-Redacted', `Redacted ${redacted.count} SSN/TIN pattern(s) from ${fileName}.`);
+      }
+      logAudit('UPLOAD', `Parsed ${method}`, `${fileName} — extracted ${found.length} holding(s).`);
+      saveState();
+      showToast(`Parsed ${fileName}: ${found.length} holding(s) extracted.`, found.length ? 'success' : 'warning');
+    }
+
+    function upsertDocumentMeta(docEntry) {
+      const idx = appState.documentsMeta.findIndex(d => d.fileName === docEntry.fileName);
+      const summary = {
+        fileName: docEntry.fileName,
+        pageCount: docEntry.pageCount,
+        ocrUsed: docEntry.ocrUsed,
+        ssnRedactedCount: docEntry.ssnRedactedCount,
+        itemsExtracted: docEntry.itemsExtracted
+      };
+      if (idx >= 0) appState.documentsMeta[idx] = summary;
+      else appState.documentsMeta.unshift(summary);
+    }
+
+    // ==================== INTELLIGENT FINANCIAL LINE PARSER ====================
+    function extractHoldingsFromPageText(pageText, fileName, pageNumber, extractionMethod) {
+      const lines = pageText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let currentInst = 'Financial Institution';
+      let originalInst = '';
+      let currentAcct = '****0000';
+      let docType = 'Brokerage Statement';
+
+      // Detect document type from full page text
+      if (/5498/i.test(pageText)) docType = 'IRS Form 5498 (IRA)';
+      else if (/1099-R/i.test(pageText)) docType = 'IRS Form 1099-R';
+      else if (/1099-DIV/i.test(pageText)) docType = 'IRS Form 1099-DIV';
+      else if (/1099-INT/i.test(pageText)) docType = 'IRS Form 1099-INT';
+      else if (/MUNI|MUNICIPAL|CUSIP/i.test(pageText)) docType = 'Municipal / Fixed Income Statement';
+      else if (/CHECKING|SAVINGS|MONEY MARKET/i.test(pageText)) docType = 'Bank Statement';
+
+      const extracted = [];
+
+      lines.forEach((line, idx) => {
+        // Context snippet (current line + 1 line above/below)
+        const snippet = [lines[idx - 1], line, lines[idx + 1]].filter(Boolean).join('\n');
+
+        // Detect Institution & Account header lines
+        const acctMatch = line.match(/(?:Acct|Account|Acct\.?\s*No\.?)\s*[:#]?\s*([A-Z0-9-]{4,})/i);
+        if (acctMatch) {
+          currentAcct = maskAccount(acctMatch[1]);
+        }
+        for (const [abbr, full] of Object.entries(ABBREV_MAP)) {
+          if (['JPM','BOA','BOFA','WF','FID','FMR','SCHW','VANG','MS','ML','CITI','TD','BNY'].includes(abbr)) {
+            if (new RegExp(`\\b${abbr}\\b`, 'i').test(line) || line.toLowerCase().includes(full.toLowerCase())) {
+              currentInst = full;
+              originalInst = abbr;
+              break;
+            }
+          }
+        }
+
+        // Skip obvious headers
+        if (/^(ticker|symbol|security|description|cusip|page \d)/i.test(line)) return;
+
+        let record = null;
+
+        // RULE 1: Pipe or CSV delimited structured row
+        if (line.includes('|') || (line.includes(',') && line.split(',').length >= 4)) {
+          const delim = line.includes('|') ? '|' : ',';
+          const cols = line.split(delim).map(c => c.trim()).filter(Boolean);
+          const nums = cols.map(c => parseFloat(c.replace(/[$,shspar]/gi, '')));
+          if (cols.length >= 3) {
+            let ticker = '', desc = '', qty = 0, price = 0, val = 0, assetClass = 'Equity';
+            if (!isNaN(nums[2]) && !isNaN(nums[3])) {
+              ticker = cols[0].toUpperCase().slice(0, 12);
+              desc = expandAbbreviation(cols[1]).expanded;
+              qty = nums[2];
+              price = nums[3];
+              val = !isNaN(nums[4]) ? nums[4] : +(qty * price).toFixed(2);
+            } else if (!isNaN(nums[1]) && !isNaN(nums[2])) {
+              desc = expandAbbreviation(cols[0]).expanded;
+              const cm = cols[0].match(/\b[0-9A-Z]{9}\b/);
+              ticker = cm ? cm[0] : desc.split(' ')[0].toUpperCase().slice(0, 5);
+              qty = nums[1];
+              price = nums[2];
+              val = +(qty * price).toFixed(2);
+            }
+            if (desc && qty > 0 && val > 0) {
+              assetClass = inferAssetClass(desc + ' ' + line);
+              record = buildHoldingRecord({
+                institution: currentInst, originalInst, accountMasked: currentAcct, docType, assetClass,
+                securityName: desc, tickerOrCusip: ticker, quantity: qty, unitPrice: price, accruedInterest: 0, totalValue: val,
+                fileName, pageNumber, extractionMethod, rawSnippet: snippet, matchedRule: 'Delimited Statement Row'
+              });
+            }
+          }
+        }
+
+        // RULE 2: 9-Character CUSIP + Dollar Value (Municipal / Corporate Bond)
+        if (!record) {
+          const cusipMatch = line.match(/\b([0-9]{3}[0-9A-Z]{6})\b/);
+          const moneyMatches = [...line.matchAll(/\$?([\d,]+\.\d{2})/g)].map(m => parseFloat(m[1].replace(/,/g, '')));
+          if (cusipMatch && moneyMatches.length >= 1) {
+            const cusip = cusipMatch[1];
+            const val = moneyMatches[moneyMatches.length - 1];
+            const parMatch = line.match(/\b(\d{2,3},000)\b/);
+            const par = parMatch ? parseFloat(parMatch[1].replace(/,/g, '')) : val;
+            const unitPrice = par > 0 ? +(val / par).toFixed(4) : 1.0;
+            const desc = expandAbbreviation(line.replace(cusip, '').replace(/\$?[\d,]+\.\d{2}/g, '').trim() || `Bond ${cusip}`).expanded;
+            record = buildHoldingRecord({
+              institution: currentInst, originalInst, accountMasked: currentAcct, docType, assetClass: 'Municipal/Corporate Bond',
+              securityName: desc.slice(0, 70), tickerOrCusip: cusip, quantity: par, unitPrice, accruedInterest: 0, totalValue: val,
+              fileName, pageNumber, extractionMethod, rawSnippet: snippet, matchedRule: 'CUSIP + Par/Market Value'
+            });
+          }
+        }
+
+        // RULE 3: Form 5498 / IRA Fair Market Value or Bank Account Balance
+        if (!record && /(?:FMV|Fair Market Value|Ending Balance|Account Balance|Cash Balance|5498)/i.test(line)) {
+          const moneyMatches = [...line.matchAll(/\$?([\d,]+\.\d{2})/g)].map(m => parseFloat(m[1].replace(/,/g, '')));
+          if (moneyMatches.length >= 1) {
+            const bal = moneyMatches[moneyMatches.length - 1];
+            const isIra = /IRA|5498|401K|1099-R/i.test(line + ' ' + docType);
+            record = buildHoldingRecord({
+              institution: currentInst, originalInst, accountMasked: currentAcct, docType,
+              assetClass: isIra ? 'Retirement/IRA' : 'Cash/Deposit',
+              securityName: expandAbbreviation(line.replace(/\$?[\d,]+\.\d{2}/g, '').trim() || (isIra ? 'IRA Fair Market Value' : 'Cash Deposit Balance')).expanded.slice(0, 70),
+              tickerOrCusip: isIra ? 'FORM-5498' : 'CASH-USD',
+              quantity: bal, unitPrice: 1.00, accruedInterest: 0, totalValue: bal,
+              fileName, pageNumber, extractionMethod, rawSnippet: snippet,
+              matchedRule: isIra ? 'Form 5498 / IRA FMV' : 'Bank Account Balance'
+            });
+          }
+        }
+
+        // RULE 4: Ticker + Shares + Dollar Price/Value
+        if (!record) {
+          const tickerMatch = line.match(/^([A-Z]{1,5})\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s+\$?([\d,]+\.\d{2})/);
+          if (tickerMatch) {
+            const ticker = tickerMatch[1];
+            const desc = expandAbbreviation(tickerMatch[2].trim()).expanded;
+            const qty = parseFloat(tickerMatch[3].replace(/,/g, ''));
+            const num2 = parseFloat(tickerMatch[4].replace(/,/g, ''));
+            const unitPrice = num2;
+            const totalValue = +(qty * unitPrice).toFixed(2);
+            record = buildHoldingRecord({
+              institution: currentInst, originalInst, accountMasked: currentAcct, docType,
+              assetClass: inferAssetClass(desc),
+              securityName: desc, tickerOrCusip: ticker, quantity: qty, unitPrice, accruedInterest: 0, totalValue,
+              fileName, pageNumber, extractionMethod, rawSnippet: snippet, matchedRule: 'Ticker + Shares + Value'
+            });
+          }
+        }
+
+        if (record) {
+          extracted.push(record);
+          appState.holdings.push(record);
+        } else if (/\$[\d,]+\.\d{2}/.test(line)) {
+          // Keep unmapped lines containing dollar amounts for 1-click manual mapping
+          unmappedLinesBuffer.push({ fileName, pageNumber, extractionMethod, line, snippet });
+        }
+      });
+
+      renderUnmappedLines();
+      return extracted;
+    }
+
+    function inferAssetClass(text) {
+      const t = text.toLowerCase();
+      if (t.includes('muni') || t.includes('bond') || t.includes('treasury') || t.includes('note')) return 'Municipal/Corporate Bond';
+      if (t.includes('ira') || t.includes('5498') || t.includes('401k') || t.includes('1099-r')) return 'Retirement/IRA';
+      if (t.includes('etf') || t.includes('index') || t.includes('fund') || t.includes('vanguard')) return 'ETF/Mutual Fund';
+      if (t.includes('cash') || t.includes('money market') || t.includes('checking') || t.includes('savings') || t.includes('sweep')) return 'Cash/Deposit';
+      return 'Equity';
+    }
+
+    function buildHoldingRecord(cfg) {
+      const valDateInfo = evaluateValuationDate(appState.caseMeta.dateOfDeath);
+      let valuationSource = '26 CFR § 20.2031-2(b)(1) Mean of High/Low';
+      if (cfg.assetClass === 'Cash/Deposit') valuationSource = '26 CFR § 20.2031-5 Cash on Deposit';
+      else if (cfg.assetClass === 'Municipal/Corporate Bond') valuationSource = '26 CFR § 20.2031-4 Unpaid Principal + Accrued Interest';
+      else if (cfg.assetClass === 'Retirement/IRA') valuationSource = 'IRS Form 5498 / 26 CFR § 20.2031-1 Fair Market Value';
+      else if (valDateInfo && !valDateInfo.isTradingDay) valuationSource = '26 CFR § 20.2031-2(b)(1) Weekend/Holiday Inverse-Weighted Mean';
+
+      const formula = `${formatCurrency(cfg.unitPrice)} × ${formatNumber(cfg.quantity, 2)}${cfg.accruedInterest > 0 ? ` + ${formatCurrency(cfg.accruedInterest)} accrued` : ''} = ${formatCurrency(cfg.totalValue)}`;
+      const verify = buildVerificationUrl(cfg.tickerOrCusip, cfg.assetClass);
+
+      return {
+        id: 'h_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        institution: cfg.institution,
+        accountMasked: cfg.accountMasked,
+        docType: cfg.docType || 'Statement',
+        assetClass: cfg.assetClass,
+        securityName: cfg.securityName,
+        tickerOrCusip: cfg.tickerOrCusip || '',
+        quantity: cfg.quantity,
+        unitPrice: cfg.unitPrice,
+        accruedInterest: cfg.accruedInterest || 0,
+        totalValue: cfg.totalValue,
+        status: cfg.status || 'Pending',
+        source: {
+          fileName: cfg.fileName,
+          pageNumber: cfg.pageNumber || 1,
+          extractionMethod: cfg.extractionMethod || 'Manual Entry',
+          rawSnippet: cfg.rawSnippet || '',
+          matchedRule: cfg.matchedRule || 'Manual Entry',
+          originalInstitution: cfg.originalInst || cfg.institution,
+          expandedInstitution: cfg.institution,
+          valuationSource: cfg.valuationSource || valuationSource,
+          valuationFormula: cfg.valuationFormula || formula,
+          verificationUrl: verify.url,
+          verificationLabel: verify.label
+        }
+      };
+    }
+
+    // ==================== MANUAL PASTE & UNMAPPED LINE 1-CLICK MAPPER ====================
+    function insertDemoPasteSnippet() {
+      document.getElementById('pasteRawInput').value =
+`FID Brokerage Statement | Acct # 8821-4410-9921 | SSN: 123-45-6789
+NVDA | NVIDIA Corporation | 200 | 138.50 | 27700.00
+NY State MUNI GO Bond 649791PP9 | 100000 | 1.0125 | 101250.00
+JPM Checking Ending Balance | $42,850.25`;
+    }
+
+    function parseManualPaste() {
+      const txt = document.getElementById('pasteRawInput').value.trim();
+      const label = document.getElementById('pasteSourceName').value.trim() || 'Manual_Paste.txt';
+      if (!txt) { showToast('Paste statement text first.', 'warning'); return; }
+      processTextDocument(label, txt, 'Manual Paste');
+      renderAll();
+    }
+
+    function renderUnmappedLines() {
+      const panel = document.getElementById('unmappedLinesPanel');
+      const list = document.getElementById('unmappedLinesList');
+      if (!unmappedLinesBuffer.length) {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+      list.innerHTML = unmappedLinesBuffer.slice(0, 12).map((u, idx) => `
+        <div class="flex items-center justify-between gap-2 bg-white p-2 rounded-lg border border-amber-200">
+          <div class="truncate font-mono text-[11px] text-slate-700" title="${escapeHtml(u.line)}">
+            <span class="text-amber-700 font-semibold">[p.${u.pageNumber}]</span> ${escapeHtml(u.line)}
+          </div>
+          <button onclick="mapUnmappedLine(${idx})" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer">+ Map</button>
+        </div>`).join('');
+    }
+
+    function mapUnmappedLine(idx) {
+      const item = unmappedLinesBuffer[idx];
+      if (!item) return;
+      const money = [...item.line.matchAll(/\$?([\d,]+\.\d{2})/g)].map(m => parseFloat(m[1].replace(/,/g, '')));
+      const val = money.length ? money[money.length - 1] : 0;
+      const rec = buildHoldingRecord({
+        institution: 'Unassigned Institution', originalInst: '', accountMasked: '****0000', docType: 'PDF Line Mapping',
+        assetClass: inferAssetClass(item.line), securityName: item.line.slice(0, 60), tickerOrCusip: '',
+        quantity: 1, unitPrice: val, accruedInterest: 0, totalValue: val,
+        fileName: item.fileName, pageNumber: item.pageNumber, extractionMethod: item.extractionMethod,
+        rawSnippet: item.snippet, matchedRule: '1-Click Unmapped Line'
+      });
+      appState.holdings.push(rec);
+      unmappedLinesBuffer.splice(idx, 1);
+      saveState();
+      renderUnmappedLines();
+      renderAll();
+      openEditHoldingModal(rec.id);
+    }
+
+    // ==================== SYNTHETIC SAMPLE ESTATE & SAMPLE PDF GENERATOR ====================
+    function createSyntheticPageImage(title, subtitle, lines) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 760;
+      canvas.height = 460;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Header bar
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, 68);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.fillText(title, 28, 34);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px Inter, sans-serif';
+      ctx.fillText(subtitle, 28, 54);
+
+      // Body lines
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '13px monospace';
+      let y = 104;
+      lines.forEach(line => {
+        if (line.startsWith('>>')) {
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(20, y - 16, canvas.width - 40, 24);
+          ctx.fillStyle = '#92400e';
+          ctx.font = 'bold 13px monospace';
+          ctx.fillText(line.replace('>>', '').trim(), 28, y);
+          ctx.font = '13px monospace';
+          ctx.fillStyle = '#1e293b';
+        } else {
+          ctx.fillText(line, 28, y);
+        }
+        y += 28;
+      });
+
+      // Footer watermark
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '11px Inter, sans-serif';
+      ctx.fillText('CLIENT-SIDE RENDERED PDF PAGE PREVIEW • SSN AUTO-REDACTED', 28, 438);
+      return canvas.toDataURL('image/png');
+    }
+
+    function loadSampleEstate() {
+      appState.caseMeta = {
+        estateName: 'Estate of Eleanor V. Whitmore',
+        decedentName: 'Eleanor V. Whitmore',
+        dateOfDeath: '2026-10-18' // Sunday -> triggers Weekend/Holiday Inverse-Weighted Mean
+      };
+
+      // Build synthetic rendered PDF pages in documentStore
+      const fidImg1 = createSyntheticPageImage(
+        'FIDELITY INVESTMENTS — BROKERAGE STATEMENT',
+        'Account: ****4821  |  Tax ID: [REDACTED-SSN]  |  Page 2 of 4',
+        [
+          'HOLDINGS DETAIL — EQUITIES & INDEX FUNDS',
+          '---------------------------------------------------------------------',
+          '>> AAPL   Apple Inc. Common Stock         150.00 shs   $180.50   $27,075.00',
+          '>> MSFT   Microsoft Corporation           120.00 shs   $420.40   $50,448.00',
+          '   VFIAX  Vanguard 500 Index Admiral      410.00 shs   $518.40  $212,544.00',
+          '---------------------------------------------------------------------',
+          'Total Brokerage Market Value:                                   $290,067.00'
+        ]
+      );
+      const jpmImg1 = createSyntheticPageImage(
+        'JPMORGAN CHASE PRIVATE BANK — FIXED INCOME & CASH',
+        'Account: ****9034  |  SSN: [REDACTED-SSN]  |  Page 1 of 2',
+        [
+          'MUNICIPAL BONDS & DEPOSIT ACCOUNTS',
+          '---------------------------------------------------------------------',
+          '>> CUSIP 649791PP9  NY State GO MUNI 4.50%  Par $100,000  101.25  $101,250.00',
+          '   Accrued Interest (07/01/2026 - 10/18/2026, 107d 30/360):        $1,337.50',
+          '>> Private Client Cash Sweep Ending Balance:                      $148,250.42',
+          '---------------------------------------------------------------------',
+          'Form 5498 IRA Fair Market Value (Acct ****3319):                  $315,400.00'
+        ]
+      );
+
+      documentStore['Fidelity_Brokerage_Oct2026.pdf'] = {
+        fileName: 'Fidelity_Brokerage_Oct2026.pdf', pageCount: 4, ocrUsed: false, ssnRedactedCount: 1, itemsExtracted: 3,
+        pages: {
+          2: { text: 'FID Brokerage Acct ****4821 | SSN: [REDACTED-SSN]\nAAPL Apple Inc. Common Stock 150.00 shs $180.50 $27,075.00\nMSFT Microsoft Corporation 120.00 shs $420.40 $50,448.00\nVFIAX Vanguard 500 Index Admiral 410.00 shs $518.40 $212,544.00', imageDataUrl: fidImg1, method: 'PDF Text Layer' }
+        }
+      };
+      documentStore['JPM_PrivateBank_Oct2026.pdf'] = {
+        fileName: 'JPM_PrivateBank_Oct2026.pdf', pageCount: 2, ocrUsed: true, ssnRedactedCount: 2, itemsExtracted: 3,
+        pages: {
+          1: { text: 'JPM Private Bank Acct ****9034 | SSN: [REDACTED-SSN]\nCUSIP 649791PP9 NY State GO MUNI 4.50% Par $100,000 101.25 $101,250.00\nPrivate Client Cash Sweep Ending Balance: $148,250.42\nForm 5498 IRA Fair Market Value (Acct ****3319): $315,400.00', imageDataUrl: jpmImg1, method: 'Tesseract OCR' }
+        }
+      };
+
+      appState.documentsMeta = [
+        { fileName: 'Fidelity_Brokerage_Oct2026.pdf', pageCount: 4, ocrUsed: false, ssnRedactedCount: 1, itemsExtracted: 3 },
+        { fileName: 'JPM_PrivateBank_Oct2026.pdf', pageCount: 2, ocrUsed: true, ssnRedactedCount: 2, itemsExtracted: 3 }
+      ];
+
+      appState.holdings = [
+        buildHoldingRecord({
+          institution: 'Fidelity Investments', originalInst: 'FID', accountMasked: '****4821', docType: 'Brokerage Statement',
+          assetClass: 'Equity', securityName: 'Apple Inc. Common Stock', tickerOrCusip: 'AAPL',
+          quantity: 150, unitPrice: 180.50, accruedInterest: 0, totalValue: 27075.00, status: 'Approved',
+          fileName: 'Fidelity_Brokerage_Oct2026.pdf', pageNumber: 2, extractionMethod: 'PDF Text Layer',
+          rawSnippet: 'AAPL   Apple Inc. Common Stock   150.00 shs   $180.50   $27,075.00',
+          matchedRule: 'Ticker + Shares + Value',
+          valuationSource: '26 CFR § 20.2031-2(b)(1) Mean of High/Low',
+          valuationFormula: '($182.40 + $178.60) / 2 = $180.50/sh × 150 sh = $27,075.00'
+        }),
+        buildHoldingRecord({
+          institution: 'Fidelity Investments', originalInst: 'FID', accountMasked: '****4821', docType: 'Brokerage Statement',
+          assetClass: 'Equity', securityName: 'Microsoft Corporation', tickerOrCusip: 'MSFT',
+          quantity: 120, unitPrice: 420.40, accruedInterest: 0, totalValue: 50448.00, status: 'Approved',
+          fileName: 'Fidelity_Brokerage_Oct2026.pdf', pageNumber: 2, extractionMethod: 'PDF Text Layer',
+          rawSnippet: 'MSFT   Microsoft Corporation   120.00 shs   $420.40   $50,448.00',
+          matchedRule: 'Ticker + Shares + Value',
+          valuationSource: '26 CFR § 20.2031-2(b)(1) Weekend/Holiday Inverse-Weighted Mean',
+          valuationFormula: '(($419.60 × 2) + ($422.00 × 1)) / 3 = $420.40/sh × 120 sh = $50,448.00'
+        }),
+        buildHoldingRecord({
+          institution: 'Fidelity Investments', originalInst: 'FID', accountMasked: '****4821', docType: 'Brokerage Statement',
+          assetClass: 'ETF/Mutual Fund', securityName: 'Vanguard 500 Index Fund Admiral', tickerOrCusip: 'VFIAX',
+          quantity: 410, unitPrice: 518.40, accruedInterest: 0, totalValue: 212544.00, status: 'Pending',
+          fileName: 'Fidelity_Brokerage_Oct2026.pdf', pageNumber: 2, extractionMethod: 'PDF Text Layer',
+          rawSnippet: 'VFIAX  Vanguard 500 Index Admiral   410.00 shs   $518.40  $212,544.00',
+          matchedRule: 'Ticker + Shares + Value',
+          valuationSource: '26 CFR § 20.2031-8 Prior Trading Day Closing NAV',
+          valuationFormula: '$518.40 NAV × 410.00 sh = $212,544.00'
+        }),
+        buildHoldingRecord({
+          institution: 'JPMorgan Chase', originalInst: 'JPM', accountMasked: '****9034', docType: 'Municipal / Fixed Income Statement',
+          assetClass: 'Municipal/Corporate Bond', securityName: 'New York State GO Municipal Bond 4.50%', tickerOrCusip: '649791PP9',
+          quantity: 100000, unitPrice: 1.0125, accruedInterest: 1337.50, totalValue: 102587.50, status: 'Pending',
+          fileName: 'JPM_PrivateBank_Oct2026.pdf', pageNumber: 1, extractionMethod: 'Tesseract OCR',
+          rawSnippet: 'CUSIP 649791PP9  NY State GO MUNI 4.50%  Par $100,000  101.25  $101,250.00\nAccrued Interest (107d 30/360): $1,337.50',
+          matchedRule: 'CUSIP + Par/Market Value',
+          valuationSource: '26 CFR § 20.2031-4 Unpaid Principal + Accrued Interest',
+          valuationFormula: '($100,000 × 101.25%) + ($100,000 × 4.50% × 107/360) = $101,250.00 + $1,337.50 = $102,587.50'
+        }),
+        buildHoldingRecord({
+          institution: 'JPMorgan Chase', originalInst: 'JPM', accountMasked: '****9034', docType: 'Bank Statement',
+          assetClass: 'Cash/Deposit', securityName: 'Private Client Cash Sweep Account', tickerOrCusip: 'CASH-USD',
+          quantity: 148250.42, unitPrice: 1.00, accruedInterest: 0, totalValue: 148250.42, status: 'Approved',
+          fileName: 'JPM_PrivateBank_Oct2026.pdf', pageNumber: 1, extractionMethod: 'Tesseract OCR',
+          rawSnippet: 'Private Client Cash Sweep Ending Balance: $148,250.42',
+          matchedRule: 'Bank Account Balance',
+          valuationSource: '26 CFR § 20.2031-5 Cash on Deposit',
+          valuationFormula: 'Statement Balance on DOD = $148,250.42'
+        }),
+        buildHoldingRecord({
+          institution: 'JPMorgan Chase', originalInst: 'JPM', accountMasked: '****3319', docType: 'IRS Form 5498 (IRA)',
+          assetClass: 'Retirement/IRA', securityName: 'Traditional IRA — Form 5498 FMV', tickerOrCusip: 'FORM-5498',
+          quantity: 315400.00, unitPrice: 1.00, accruedInterest: 0, totalValue: 315400.00, status: 'Pending',
+          fileName: 'JPM_PrivateBank_Oct2026.pdf', pageNumber: 1, extractionMethod: 'Tesseract OCR',
+          rawSnippet: 'Form 5498 IRA Fair Market Value (Acct ****3319): $315,400.00',
+          matchedRule: 'Form 5498 / IRA FMV',
+          valuationSource: 'IRS Form 5498 / 26 CFR § 20.2031-1 Fair Market Value',
+          valuationFormula: 'Reported Form 5498 Fair Market Value = $315,400.00'
+        })
+      ];
+
+      syncCaseMetaInputs();
+      saveState();
+      logAudit('CASE', 'Loaded Sample Estate & PDFs', 'Loaded 6 holdings across 2 synthetic multi-page PDFs (3 SSNs auto-redacted).');
+      renderAll();
+      showToast('Sample estate & rendered PDF pages loaded! Click any Source Badge to inspect.', 'success');
+    }
+
+    // ==================== SOURCE VERIFICATION DRAWER ====================
+    function openSourceDrawer(holdingId) {
+      const h = appState.holdings.find(x => x.id === holdingId);
+      if (!h) return;
+      const s = h.source || {};
+
+      document.getElementById('drawerFileBadge').textContent = `${s.fileName || 'Manual'} · p.${s.pageNumber || 1}`;
+      document.getElementById('drawerHoldingTitle').textContent = `${h.securityName} (${h.tickerOrCusip || h.assetClass})`;
+      document.getElementById('drawerRawSnippet').textContent = s.rawSnippet || 'No raw text snippet recorded.';
+      document.getElementById('drawerMethodRule').textContent = `${s.extractionMethod || 'Manual'} — ${s.matchedRule || 'N/A'}`;
+      document.getElementById('drawerInstNorm').textContent = s.originalInstitution && s.originalInstitution !== s.expandedInstitution
+        ? `${s.originalInstitution} → ${s.expandedInstitution}`
+        : (s.expandedInstitution || h.institution);
+      document.getElementById('drawerTotalFmv').textContent = formatCurrency(h.totalValue);
+      document.getElementById('drawerValSource').textContent = s.valuationSource || '26 CFR § 20.2031-2';
+      document.getElementById('drawerValFormula').textContent = s.valuationFormula || `${formatCurrency(h.unitPrice)} × ${h.quantity} = ${formatCurrency(h.totalValue)}`;
+
+      // Render PDF page image if available in memory
+      const imgContainer = document.getElementById('drawerImageContainer');
+      const doc = documentStore[s.fileName];
+      const pageObj = doc && doc.pages ? doc.pages[s.pageNumber || 1] : null;
+      drawerZoomed = false;
+      document.getElementById('drawerZoomBtn').textContent = 'Zoom In';
+
+      if (pageObj && pageObj.imageDataUrl) {
+        imgContainer.innerHTML = `<img id="drawerPdfImg" src="${pageObj.imageDataUrl}" alt="PDF Page ${s.pageNumber}" class="w-full h-auto rounded-lg shadow border border-slate-200 transition-all" />`;
+      } else {
+        imgContainer.innerHTML = `<div class="py-8 text-center text-slate-500">No rendered PDF page image in session memory for <strong>${escapeHtml(s.fileName || 'this entry')}</strong>.<br/><span class="text-[11px] text-slate-400">Upload a PDF or click "Load Sample Estate &amp; Sample PDFs" to view page images.</span></div>`;
+      }
+
+      // External verification links
+      const linksDiv = document.getElementById('drawerExternalLinks');
+      const verify = buildVerificationUrl(h.tickerOrCusip, h.assetClass);
+      linksDiv.innerHTML = `
+        <a href="${verify.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition">
+          Verify on ${verify.label} ↗
+        </a>
+        <a href="https://www.ecfr.gov/current/title-26/chapter-I/subchapter-B/part-20/section-20.2031-2" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium transition">
+          26 CFR § 20.2031-2 ↗
+        </a>`;
+
+      document.getElementById('sourceDrawerBackdrop').classList.remove('hidden');
+      const drawer = document.getElementById('sourceDrawer');
+      drawer.classList.remove('drawer-closed');
+      drawer.classList.add('drawer-open');
+    }
+
+    function closeSourceDrawer() {
+      document.getElementById('sourceDrawerBackdrop').classList.add('hidden');
+      const drawer = document.getElementById('sourceDrawer');
+      drawer.classList.remove('drawer-open');
+      drawer.classList.add('drawer-closed');
+    }
+
+    function toggleDrawerZoom() {
+      const img = document.getElementById('drawerPdfImg');
+      if (!img) return;
+      drawerZoomed = !drawerZoomed;
+      img.style.width = drawerZoomed ? '160%' : '100%';
+      img.style.maxWidth = 'none';
+      document.getElementById('drawerZoomBtn').textContent = drawerZoomed ? 'Reset Zoom' : 'Zoom In';
+    }
+
+    // ==================== RENDERING ALL TABS ====================
+    function renderAll() {
+      renderValuationDateBanner();
+      renderUploadedDocsList();
+      renderReviewQueue();
+      renderMasterLedger();
+      renderSourcesTab();
+      renderAuditTrail();
+      updateTabBadges();
+    }
+
+    function updateTabBadges() {
+      const pending = appState.holdings.filter(h => h.status === 'Pending').length;
+      document.getElementById('badgeQueueCount').textContent = pending;
+      document.getElementById('badgeLedgerCount').textContent = appState.holdings.length;
+      document.getElementById('badgeDocsCount').textContent = appState.documentsMeta.length;
+      document.getElementById('badgeAuditCount').textContent = appState.auditLog.length;
+    }
+
+    function renderUploadedDocsList() {
+      const list = document.getElementById('uploadedDocsList');
+      document.getElementById('uploadedDocsSummary').textContent = `${appState.documentsMeta.length} file(s)`;
+      if (!appState.documentsMeta.length) {
+        list.innerHTML = `<div class="p-5 text-center text-slate-400">No documents uploaded yet.</div>`;
+        return;
+      }
+      list.innerHTML = appState.documentsMeta.map(d => `
+        <div class="p-3.5 flex items-center justify-between gap-2 hover:bg-slate-50">
+          <div class="min-w-0">
+            <p class="font-semibold text-slate-800 truncate" title="${escapeHtml(d.fileName)}">📄 ${escapeHtml(d.fileName)}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              ${d.pageCount} pg • ${d.itemsExtracted} items • ${d.ocrUsed ? '<span class="text-blue-600 font-medium">OCR</span>' : 'Text'} • <span class="text-emerald-700">${d.ssnRedactedCount} SSN redacted</span>
+            </p>
+          </div>
+          <button onclick="openDocTextModal('${escapeAttr(d.fileName)}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium shrink-0 cursor-pointer">View Text</button>
+        </div>`).join('');
+    }
+
+    function renderReviewQueue() {
+      const queue = appState.holdings.filter(h => h.status === 'Pending');
+      const tbody = document.getElementById('reviewQueueBody');
+      if (!queue.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-10 text-center text-slate-400">No pending items in the Extraction Review Queue. Upload a PDF/CSV or switch to Master Ledger.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = queue.map(h => `
+        <tr class="hover:bg-slate-50/80">
+          <td class="px-4 py-3">
+            <div class="font-semibold text-slate-900">${escapeHtml(h.securityName)}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(h.institution)} (${h.accountMasked}) • <span class="font-mono">${escapeHtml(h.tickerOrCusip || h.assetClass)}</span></div>
+          </td>
+          <td class="px-3 py-3 text-right tabular-nums text-slate-700">${formatNumber(h.quantity, 2)}</td>
+          <td class="px-3 py-3 text-right tabular-nums font-semibold text-slate-900">${formatCurrency(h.totalValue)}</td>
+          <td class="px-3 py-3">
+            <button onclick="openSourceDrawer('${h.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-medium cursor-pointer">
+              📄 ${escapeHtml(truncate(h.source?.fileName || 'Manual', 18))} · p.${h.source?.pageNumber || 1}
+            </button>
+          </td>
+          <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+            <button onclick="openSourceDrawer('${h.id}')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer">Inspect</button>
+            <button onclick="openEditHoldingModal('${h.id}')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-blue-700 font-medium cursor-pointer">Edit</button>
+            <button onclick="setHoldingStatus('${h.id}', 'Approved')" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">Approve</button>
+            <button onclick="deleteHolding('${h.id}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium cursor-pointer">Reject</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function approveAllQueue() {
+      let count = 0;
+      appState.holdings.forEach(h => {
+        if (h.status === 'Pending') { h.status = 'Approved'; count++; }
+      });
+      if (!count) { showToast('No pending items to approve.', 'info'); return; }
+      saveState();
+      logAudit('REVIEW', 'Approved All Queue Items', `Approved ${count} extracted holding(s) into the Master Ledger.`);
+      renderAll();
+      showToast(`Approved ${count} holding(s) into Master Ledger.`, 'success');
+    }
+
+    function setHoldingStatus(id, status) {
+      const h = appState.holdings.find(x => x.id === id);
+      if (!h) return;
+      h.status = status;
+      saveState();
+      logAudit('REVIEW', `Marked ${status}`, `${h.securityName} (${formatCurrency(h.totalValue)}) marked ${status}.`);
+      renderAll();
+      showToast(`${h.securityName} marked ${status}.`, 'success');
+    }
+
+    function renderMasterLedger() {
+      // KPIs
+      let totalGross = 0, totalAccrued = 0, approvedVal = 0, pendingVal = 0, approvedCnt = 0, pendingCnt = 0;
+      appState.holdings.forEach(h => {
+        const val = Number(h.totalValue) || 0;
+        const acc = Number(h.accruedInterest) || 0;
+        totalGross += val;
+        totalAccrued += acc;
+        if (h.status === 'Approved') { approvedVal += val; approvedCnt++; }
+        else { pendingVal += val; pendingCnt++; }
+      });
+      const totalSsn = appState.documentsMeta.reduce((s, d) => s + (d.ssnRedactedCount || 0), 0);
+
+      document.getElementById('kpiTotalGross').textContent = formatCurrency(totalGross);
+      document.getElementById('kpiAccruedSub').textContent = `Includes ${formatCurrency(totalAccrued)} accrued interest`;
+      document.getElementById('kpiApprovedVal').textContent = formatCurrency(approvedVal);
+      document.getElementById('kpiPendingVal').textContent = `Pending review: ${formatCurrency(pendingVal)}`;
+      document.getElementById('kpiHoldingsCount').textContent = appState.holdings.length;
+      document.getElementById('kpiHoldingsSub').textContent = `${approvedCnt} approved • ${pendingCnt} pending`;
+      document.getElementById('kpiDocsCited').textContent = appState.documentsMeta.length;
+      document.getElementById('kpiSsnRedacted').textContent = `${totalSsn} SSN(s) auto-redacted`;
+
+      // Filter Table
+      const q = (document.getElementById('ledgerSearch').value || '').toLowerCase();
+      const cls = document.getElementById('ledgerFilterClass').value;
+      const st = document.getElementById('ledgerFilterStatus').value;
+
+      const filtered = appState.holdings.filter(h => {
+        if (cls !== 'ALL' && h.assetClass !== cls) return false;
+        if (st !== 'ALL' && h.status !== st) return false;
+        if (q) {
+          const hay = `${h.institution} ${h.securityName} ${h.tickerOrCusip} ${h.source?.fileName || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('masterLedgerBody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="px-5 py-10 text-center text-slate-400">No holdings match the current filter.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(h => {
+        const statusPill = h.status === 'Approved'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : (h.status === 'Flagged' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="px-4 py-3">
+              <div class="font-medium text-slate-900">${escapeHtml(h.institution)}</div>
+              <div class="text-[11px] text-slate-500 tabular-nums">${h.accountMasked} • <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${statusPill}">${h.status}</span></div>
+            </td>
+            <td class="px-3 py-3">
+              <div class="font-medium text-slate-900">${escapeHtml(h.securityName)}</div>
+              <div class="text-[11px] text-slate-500 font-mono">${escapeHtml(h.tickerOrCusip || '—')} • ${escapeHtml(h.assetClass)}</div>
+            </td>
+            <td class="px-3 py-3 text-right tabular-nums text-slate-700">${formatNumber(h.quantity, 2)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-slate-800">${formatCurrency(h.unitPrice)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-indigo-700">${formatCurrency(h.accruedInterest)}</td>
+            <td class="px-3 py-3 text-right tabular-nums font-bold text-slate-900">${formatCurrency(h.totalValue)}</td>
+            <td class="px-3 py-3 max-w-[180px]">
+              <div class="text-[11px] text-slate-700 truncate" title="${escapeHtml(h.source?.valuationSource || '')}">${escapeHtml(h.source?.valuationSource || '26 CFR § 20.2031-2')}</div>
+            </td>
+            <td class="px-3 py-3">
+              <button onclick="openSourceDrawer('${h.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-medium cursor-pointer">
+                📄 ${escapeHtml(truncate(h.source?.fileName || 'Manual', 16))} · p.${h.source?.pageNumber || 1}
+              </button>
+            </td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+              <button onclick="openSourceDrawer('${h.id}')" class="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-medium cursor-pointer">Inspect Source</button>
+              <button onclick="openEditHoldingModal('${h.id}')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer">Calc / Edit</button>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderSourcesTab() {
+      // 1. Document Sources Table
+      const docBody = document.getElementById('docSourcesTableBody');
+      if (!appState.documentsMeta.length) {
+        docBody.innerHTML = `<tr><td colspan="6" class="px-5 py-8 text-center text-slate-400">No source documents uploaded yet.</td></tr>`;
+      } else {
+        docBody.innerHTML = appState.documentsMeta.map(d => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-semibold text-slate-900">📄 ${escapeHtml(d.fileName)}</td>
+            <td class="px-4 py-3 text-right tabular-nums">${d.pageCount}</td>
+            <td class="px-4 py-3 text-center">${d.ocrUsed ? '<span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">Yes (Tesseract)</span>' : '<span class="text-slate-500">No (Text Layer)</span>'}</td>
+            <td class="px-4 py-3 text-right tabular-nums font-medium">${d.itemsExtracted}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-emerald-700 font-semibold">${d.ssnRedactedCount}</td>
+            <td class="px-4 py-3 text-right">
+              <button onclick="openDocTextModal('${escapeAttr(d.fileName)}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer">View Extracted Text</button>
+            </td>
+          </tr>`).join('');
+      }
+
+      // 2. Line-by-Line Provenance Matrix
+      const provBody = document.getElementById('provenanceMatrixBody');
+      if (!appState.holdings.length) {
+        provBody.innerHTML = `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">No holdings to audit yet.</td></tr>`;
+      } else {
+        provBody.innerHTML = appState.holdings.map(h => {
+          const s = h.source || {};
+          const verify = buildVerificationUrl(h.tickerOrCusip, h.assetClass);
+          return `
+            <tr class="hover:bg-slate-50/80 align-top">
+              <td class="px-4 py-3">
+                <div class="font-semibold text-slate-900">${escapeHtml(h.securityName)}</div>
+                <div class="text-[11px] font-bold text-blue-700 tabular-nums mt-0.5">${formatCurrency(h.totalValue)}</div>
+              </td>
+              <td class="px-3 py-3 whitespace-nowrap">
+                <div class="font-medium text-slate-800">${escapeHtml(s.fileName || 'Manual')}</div>
+                <div class="text-[11px] text-slate-500">Page ${s.pageNumber || 1} • ${escapeHtml(s.extractionMethod || 'Manual')}</div>
+              </td>
+              <td class="px-3 py-3 max-w-xs">
+                <pre class="text-[11px] font-mono bg-amber-50/70 border border-amber-200/80 rounded p-2 whitespace-pre-wrap text-amber-950">${escapeHtml(truncate(s.rawSnippet || '—', 140))}</pre>
+              </td>
+              <td class="px-3 py-3 max-w-xs">
+                <div class="font-medium text-slate-800">${escapeHtml(s.valuationSource || '')}</div>
+                <div class="text-[11px] font-mono text-slate-600 mt-0.5">${escapeHtml(s.valuationFormula || '')}</div>
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap space-y-1.5">
+                <div><button onclick="openSourceDrawer('${h.id}')" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-medium cursor-pointer">Inspect Page</button></div>
+                <div><a href="${verify.url}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline font-medium text-[11px]">${verify.label} ↗</a></div>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+    }
+
+    function renderAuditTrail() {
+      const tbody = document.getElementById('auditTableBody');
+      if (!appState.auditLog.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="px-5 py-8 text-center text-slate-400">No audit events recorded yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = appState.auditLog.map(e => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap tabular-nums">${new Date(e.timestamp).toLocaleString()}</td>
+          <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">${escapeHtml(e.category)}</span></td>
+          <td class="px-4 py-2.5 font-medium text-slate-900 whitespace-nowrap">${escapeHtml(e.action)}</td>
+          <td class="px-4 py-2.5 text-slate-600">${escapeHtml(e.details)}</td>
+        </tr>`).join('');
+    }
+
+    // ==================== EDIT HOLDING & INLINE DOD CALCULATOR MODAL ====================
+    function openEditHoldingModal(id) {
+      document.getElementById('holdingForm').reset();
+      document.getElementById('mHoldingId').value = id || '';
+      document.getElementById('mCalcMode').value = 'direct';
+      toggleModalCalcMode();
+
+      if (id) {
+        const h = appState.holdings.find(x => x.id === id);
+        if (!h) return;
+        document.getElementById('holdingModalTitle').textContent = 'Edit Holding & DOD Valuation Calculator';
+        document.getElementById('mInstitution').value = h.institution;
+        document.getElementById('mAccount').value = h.accountMasked;
+        document.getElementById('mAssetClass').value = h.assetClass;
+        document.getElementById('mTicker').value = h.tickerOrCusip || '';
+        document.getElementById('mSecurityName').value = h.securityName;
+        document.getElementById('mQuantity').value = h.quantity;
+        document.getElementById('mUnitPrice').value = h.unitPrice;
+        document.getElementById('mAccrued').value = h.accruedInterest || 0;
+        document.getElementById('mStatus').value = h.status;
+      } else {
+        document.getElementById('holdingModalTitle').textContent = 'Add Holding Manually';
+        document.getElementById('mAccount').value = '****0000';
+        document.getElementById('mAccrued').value = 0;
+        document.getElementById('mStatus').value = 'Pending';
+      }
+
+      recalcModalFormula();
+      const modal = document.getElementById('holdingModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeHoldingModal() {
+      const modal = document.getElementById('holdingModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function toggleModalCalcMode() {
+      const mode = document.getElementById('mCalcMode').value;
+      document.getElementById('calcFieldsHighLow').classList.toggle('hidden', mode !== 'highlow');
+      document.getElementById('calcFieldsWeekend').classList.toggle('hidden', mode !== 'weekend');
+      document.getElementById('calcFieldsBond').classList.toggle('hidden', mode !== 'bond');
+      recalcModalFormula();
+    }
+
+    function applyCalcHelper() {
+      const mode = document.getElementById('mCalcMode').value;
+      if (mode === 'highlow') {
+        const hi = parseFloat(document.getElementById('mHigh').value);
+        const lo = parseFloat(document.getElementById('mLow').value);
+        if (!isNaN(hi) && !isNaN(lo)) {
+          document.getElementById('mUnitPrice').value = ((hi + lo) / 2).toFixed(4);
+        }
+      } else if (mode === 'weekend') {
+        const p = parseFloat(document.getElementById('mPriorMean').value);
+        const n = parseFloat(document.getElementById('mNextMean').value);
+        const db = Math.max(1, parseInt(document.getElementById('mDaysBefore').value, 10) || 1);
+        const da = Math.max(1, parseInt(document.getElementById('mDaysAfter').value, 10) || 1);
+        if (!isNaN(p) && !isNaN(n)) {
+          document.getElementById('mUnitPrice').value = (((p * da) + (n * db)) / (db + da)).toFixed(4);
+        }
+      } else if (mode === 'bond') {
+        const par = parseFloat(document.getElementById('mQuantity').value) || 0;
+        const cpn = parseFloat(document.getElementById('mBondCoupon').value) || 0;
+        const days = parseFloat(document.getElementById('mBondDays').value) || 0;
+        const pct = parseFloat(document.getElementById('mBondCleanPct').value) || 100;
+        document.getElementById('mUnitPrice').value = (pct / 100).toFixed(4);
+        document.getElementById('mAccrued').value = (par * (cpn / 100) * (days / 360)).toFixed(2);
+      }
+      recalcModalFormula();
+    }
+
+    function buildModalFormulaString() {
+      const mode = document.getElementById('mCalcMode').value;
+      const qty = parseFloat(document.getElementById('mQuantity').value) || 0;
+      const price = parseFloat(document.getElementById('mUnitPrice').value) || 0;
+      const acc = parseFloat(document.getElementById('mAccrued').value) || 0;
+      const total = qty * price + acc;
+
+      if (mode === 'highlow') {
+        const hi = parseFloat(document.getElementById('mHigh').value) || price;
+        const lo = parseFloat(document.getElementById('mLow').value) || price;
+        return {
+          rule: '26 CFR § 20.2031-2(b)(1) Mean of High/Low',
+          formula: `(${formatCurrency(hi)} + ${formatCurrency(lo)}) / 2 = ${formatCurrency(price)} × ${formatNumber(qty, 2)} = ${formatCurrency(total)}`,
+          total
+        };
+      }
+      if (mode === 'weekend') {
+        const p = parseFloat(document.getElementById('mPriorMean').value) || price;
+        const n = parseFloat(document.getElementById('mNextMean').value) || price;
+        const db = parseInt(document.getElementById('mDaysBefore').value, 10) || 1;
+        const da = parseInt(document.getElementById('mDaysAfter').value, 10) || 1;
+        return {
+          rule: '26 CFR § 20.2031-2(b)(1) Weekend/Holiday Inverse-Weighted Mean',
+          formula: `((${formatCurrency(p)}×${da}) + (${formatCurrency(n)}×${db})) / ${db + da} = ${formatCurrency(price)} × ${formatNumber(qty, 2)} = ${formatCurrency(total)}`,
+          total
+        };
+      }
+      if (mode === 'bond') {
+        const cpn = parseFloat(document.getElementById('mBondCoupon').value) || 0;
+        const days = parseFloat(document.getElementById('mBondDays').value) || 0;
+        const pct = parseFloat(document.getElementById('mBondCleanPct').value) || 100;
+        return {
+          rule: '26 CFR § 20.2031-4 Unpaid Principal + Accrued Interest',
+          formula: `(${formatCurrency(qty)} × ${pct}%) + (${formatCurrency(qty)} × ${cpn}% × ${days}/360) = ${formatCurrency(total)}`,
+          total
+        };
+      }
+      return {
+        rule: '26 CFR § 20.2031-2 Direct Valuation',
+        formula: `${formatCurrency(price)} × ${formatNumber(qty, 2)}${acc > 0 ? ` + ${formatCurrency(acc)} accrued` : ''} = ${formatCurrency(total)}`,
+        total
+      };
+    }
+
+    function recalcModalFormula() {
+      const res = buildModalFormulaString();
+      document.getElementById('mFormulaPreview').textContent = res.formula;
+      document.getElementById('mTotalPreview').textContent = formatCurrency(res.total);
+    }
+
+    function saveHoldingModal(e) {
+      e.preventDefault();
+      const id = document.getElementById('mHoldingId').value;
+      const calc = buildModalFormulaString();
+      const inst = expandAbbreviation(document.getElementById('mInstitution').value.trim()).expanded;
+      const acct = maskAccount(document.getElementById('mAccount').value.trim());
+      const assetClass = document.getElementById('mAssetClass').value;
+      const ticker = document.getElementById('mTicker').value.trim().toUpperCase();
+      const name = document.getElementById('mSecurityName').value.trim();
+      const qty = parseFloat(document.getElementById('mQuantity').value) || 0;
+      const price = parseFloat(document.getElementById('mUnitPrice').value) || 0;
+      const acc = parseFloat(document.getElementById('mAccrued').value) || 0;
+      const status = document.getElementById('mStatus').value;
+      const verify = buildVerificationUrl(ticker, assetClass);
+
+      if (id) {
+        const h = appState.holdings.find(x => x.id === id);
+        if (h) {
+          h.institution = inst;
+          h.accountMasked = acct;
+          h.assetClass = assetClass;
+          h.tickerOrCusip = ticker;
+          h.securityName = name;
+          h.quantity = qty;
+          h.unitPrice = price;
+          h.accruedInterest = acc;
+          h.totalValue = +calc.total.toFixed(2);
+          h.status = status;
+          h.source.valuationSource = calc.rule;
+          h.source.valuationFormula = calc.formula;
+          h.source.verificationUrl = verify.url;
+          h.source.verificationLabel = verify.label;
+          logAudit('HOLDING', 'Updated Holding', `Updated ${name} — DOD FMV ${formatCurrency(h.totalValue)} (${calc.rule}).`);
+        }
+      } else {
+        const rec = buildHoldingRecord({
+          institution: inst, originalInst: inst, accountMasked: acct, docType: 'Manual Entry',
+          assetClass, securityName: name, tickerOrCusip: ticker, quantity: qty, unitPrice: price,
+          accruedInterest: acc, totalValue: +calc.total.toFixed(2), status,
+          fileName: 'Manual Entry', pageNumber: 1, extractionMethod: 'Manual Entry',
+          rawSnippet: `Manually entered: ${name} (${ticker || 'N/A'}) — Qty ${qty} @ ${formatCurrency(price)}`,
+          matchedRule: 'Manual Entry', valuationSource: calc.rule, valuationFormula: calc.formula
+        });
+        appState.holdings.push(rec);
+        logAudit('HOLDING', 'Added Holding Manually', `Added ${name} (${formatCurrency(rec.totalValue)}).`);
+      }
+
+      saveState();
+      closeHoldingModal();
+      renderAll();
+      showToast('Holding saved.', 'success');
+    }
+
+    function deleteHolding(id) {
+      const h = appState.holdings.find(x => x.id === id);
+      if (!h) return;
+      appState.holdings = appState.holdings.filter(x => x.id !== id);
+      saveState();
+      logAudit('HOLDING', 'Removed Holding', `Removed ${h.securityName} from queue/ledger.`);
+      renderAll();
+      showToast('Holding removed.', 'info');
+    }
+
+    // ==================== DOCUMENT FULL TEXT MODAL ====================
+    function openDocTextModal(fileName) {
+      const doc = documentStore[fileName];
+      document.getElementById('docTextModalTitle').textContent = `Extracted Text — ${fileName}`;
+      const body = document.getElementById('docTextModalBody');
+
+      if (!doc || !doc.pages || !Object.keys(doc.pages).length) {
+        body.innerHTML = `<p class="text-slate-500">Full page text is only held in memory for the current session. Re-upload the PDF to view its full text.</p>`;
+      } else {
+        body.innerHTML = Object.entries(doc.pages).map(([pNum, pObj]) => `
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-semibold text-slate-700">
+              <span>Page ${pNum}</span>
+              <span class="text-blue-600">${escapeHtml(pObj.method)}</span>
+            </div>
+            <pre class="p-3.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800 bg-white">${escapeHtml(pObj.text || '(No text extracted)')}</pre>
+          </div>`).join('');
+      }
+      const m = document.getElementById('docTextModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeDocTextModal() {
+      const m = document.getElementById('docTextModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    // ==================== EXPORTS: CSV + PRINTABLE FORM 706 REPORT ====================
+    function exportMasterCSV() {
+      if (!appState.holdings.length) { showToast('No holdings to export.', 'warning'); return; }
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        ['Estate Valuator — Master Ledger & Source Provenance Export'],
+        ['Estate Name', appState.caseMeta.estateName || 'N/A'],
+        ['Decedent Name', appState.caseMeta.decedentName || 'N/A'],
+        ['Date of Death', appState.caseMeta.dateOfDeath || 'N/A'],
+        [],
+        [
+          'Institution', 'Account Masked', 'Asset Class', 'Security Name', 'Ticker / CUSIP',
+          'Quantity / Par', 'DOD Unit Price', 'Accrued Interest', 'Total DOD FMV', 'Status',
+          'Source File', 'Page #', 'Extraction Method', 'Raw Snippet', 'Valuation Rule', 'Valuation Formula', 'Verification URL'
+        ]
+      ];
+
+      appState.holdings.forEach(h => {
+        const s = h.source || {};
+        rows.push([
+          h.institution, h.accountMasked, h.assetClass, h.securityName, h.tickerOrCusip,
+          h.quantity, h.unitPrice, h.accruedInterest, h.totalValue, h.status,
+          s.fileName || '', s.pageNumber || '', s.extractionMethod || '',
+          (s.rawSnippet || '').replace(/\n/g, ' | '), s.valuationSource || '', s.valuationFormula || '', s.verificationUrl || ''
+        ]);
+      });
+
+      const csv = '\uFEFF' + rows.map(r => r.map(esc).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Estate_Valuation_With_Sources_${appState.caseMeta.dateOfDeath || 'Report'}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      logAudit('EXPORT', 'Exported Master CSV + Sources', `Downloaded CSV with ${appState.holdings.length} source-cited holdings.`);
+      showToast('CSV with full source citations downloaded.', 'success');
+    }
+
+    function openPrintableReport() {
+      if (!appState.holdings.length) { showToast('No holdings to include in report.', 'warning'); return; }
+      const totalGross = appState.holdings.reduce((s, h) => s + (Number(h.totalValue) || 0), 0);
+      const totalAccrued = appState.holdings.reduce((s, h) => s + (Number(h.accruedInterest) || 0), 0);
+      const valInfo = evaluateValuationDate(appState.caseMeta.dateOfDeath);
+
+      const holdingsRows = appState.holdings.map(h => `
+        <tr>
+          <td><strong>${escapeHtml(h.institution)}</strong><br/><span style="color:#64748b">${h.accountMasked}</span></td>
+          <td><strong>${escapeHtml(h.securityName)}</strong><br/><span style="font-family:monospace;color:#475569">${escapeHtml(h.tickerOrCusip || h.assetClass)}</span></td>
+          <td style="text-align:right">${formatNumber(h.quantity, 2)}</td>
+          <td style="text-align:right">${formatCurrency(h.unitPrice)}</td>
+          <td style="text-align:right">${formatCurrency(h.accruedInterest)}</td>
+          <td style="text-align:right"><strong>${formatCurrency(h.totalValue)}</strong></td>
+          <td>${escapeHtml(h.source?.fileName || 'Manual')} (p.${h.source?.pageNumber || 1})</td>
+        </tr>`).join('');
+
+      const appendixRows = appState.holdings.map((h, i) => `
+        <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-bottom:10px;page-break-inside:avoid;">
+          <div style="display:flex;justify-content:space-between;font-weight:bold;margin-bottom:4px;">
+            <span>#${i + 1} — ${escapeHtml(h.securityName)} (${escapeHtml(h.tickerOrCusip || h.assetClass)})</span>
+            <span>${formatCurrency(h.totalValue)}</span>
+          </div>
+          <div style="font-size:11px;color:#334155;margin-bottom:4px;">
+            <strong>Source:</strong> ${escapeHtml(h.source?.fileName || 'Manual')} · Page ${h.source?.pageNumber || 1} (${escapeHtml(h.source?.extractionMethod || 'Manual')}) |
+            <strong>Rule:</strong> ${escapeHtml(h.source?.valuationSource || '')}
+          </div>
+          <div style="font-size:11px;font-family:monospace;background:#f8fafc;padding:6px;border-radius:4px;margin-bottom:4px;">
+            <strong>Formula:</strong> ${escapeHtml(h.source?.valuationFormula || '')}
+          </div>
+          <div style="font-size:10px;font-family:monospace;color:#78350f;background:#fffbeb;padding:6px;border-radius:4px;">
+            <strong>Verbatim Snippet:</strong> ${escapeHtml(h.source?.rawSnippet || '—')}
+          </div>
+        </div>`).join('');
+
+      const win = window.open('', '_blank');
+      if (!win) { showToast('Pop-up blocked. Please allow pop-ups to open the printable report.', 'warning'); return; }
+      win.document.write(`<!DOCTYPE html><html><head><title>Form 706 Valuation & Source Verification Report</title>
+        <style>
+          body { font-family: Inter, system-ui, sans-serif; color: #0f172a; margin: 32px; font-size: 12px; }
+          h1 { font-size: 18px; margin: 0 0 4px 0; }
+          h2 { font-size: 14px; border-bottom: 2px solid #0f172a; padding-bottom: 4px; margin-top: 24px; }
+          table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+          th { background: #f1f5f9; font-weight: 600; }
+          .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 8px; margin-top: 12px; }
+          .no-print { margin-bottom: 16px; }
+          @media print { .no-print { display: none; } body { margin: 16px; } }
+        </style></head><body>
+        <div class="no-print"><button onclick="window.print()" style="padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Print / Save as PDF</button></div>
+        <h1>IRS Form 706 Date-of-Death Valuation &amp; Source Verification Report</h1>
+        <div style="color:#475569;font-size:11px;">Generated client-side by Estate Valuator • All SSNs Auto-Redacted • ${new Date().toLocaleString()}</div>
+        <div class="meta">
+          <div><div style="color:#64748b;font-size:10px;text-transform:uppercase">Estate Name</div><strong>${escapeHtml(appState.caseMeta.estateName || 'N/A')}</strong></div>
+          <div><div style="color:#64748b;font-size:10px;text-transform:uppercase">Decedent</div><strong>${escapeHtml(appState.caseMeta.decedentName || 'N/A')}</strong></div>
+          <div><div style="color:#64748b;font-size:10px;text-transform:uppercase">Date of Death</div><strong>${escapeHtml(appState.caseMeta.dateOfDeath || 'N/A')}</strong></div>
+          <div><div style="color:#64748b;font-size:10px;text-transform:uppercase">Total Gross Estate FMV</div><strong style="color:#047857;font-size:14px;">${formatCurrency(totalGross)}</strong></div>
+        </div>
+        ${valInfo && !valInfo.isTradingDay ? `<p style="background:#fffbeb;border:1px solid #fcd34d;padding:8px;border-radius:6px;font-size:11px;"><strong>26 CFR § 20.2031-2 Trading Day Notice:</strong> Date of Death (${valInfo.dateStr}) fell on ${valInfo.reason}. Nearest trading days: ${valInfo.priorTradingDay} and ${valInfo.nextTradingDay}.</p>` : ''}
+        <h2>1. Master Holdings Valuation Schedule (Incl. ${formatCurrency(totalAccrued)} Accrued Interest)</h2>
+        <table>
+          <thead><tr><th>Institution / Acct</th><th>Security / Ticker / CUSIP</th><th style="text-align:right">Qty / Par</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Accrued</th><th style="text-align:right">Gross DOD FMV</th><th>Source Citation</th></tr></thead>
+          <tbody>${holdingsRows}</tbody>
+        </table>
+        <h2>2. Source Provenance &amp; Valuation Formula Appendix ("Check the Work")</h2>
+        ${appendixRows}
+      </body></html>`);
+      win.document.close();
+      logAudit('EXPORT', 'Generated Printable Form 706 Report', `Opened printable valuation & source verification report (${formatCurrency(totalGross)} gross).`);
+    }
+
+    // ==================== UTILITIES, STORAGE, TABS & MODALS ====================
+    function switchTab(tabName) {
+      currentTab = tabName;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const active = document.getElementById(`tab-${tabName}`);
+      if (active) active.classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = btn.dataset.tab === tabName
+          ? 'tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white shadow-sm transition cursor-pointer flex items-center gap-2'
+          : 'tab-btn whitespace-nowrap px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition cursor-pointer flex items-center gap-2';
+      });
+    }
+
+    function formatCurrency(v) {
+      return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(v) || 0);
+    }
+
+    function formatNumber(v, d = 2) {
+      return new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(v) || 0);
+    }
+
+    function truncate(str, n) {
+      const s = String(str || '');
+      return s.length > n ? s.slice(0, n - 1) + '…' : s;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function escapeAttr(s) {
+      return String(s ?? '').replace(/'/g, "\\'");
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.caseMeta && Array.isArray(parsed.holdings)) appState = parsed;
+        }
+      } catch (e) {}
+    }
+
+    function logAudit(category, action, details) {
+      appState.auditLog.unshift({ timestamp: new Date().toISOString(), category, action, details });
+      saveState();
+      renderAuditTrail();
+      updateTabBadges();
+    }
+
+    function showToast(msg, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-900 text-emerald-50 border-emerald-700',
+        error: 'bg-rose-900 text-rose-50 border-rose-700',
+        warning: 'bg-amber-900 text-amber-50 border-amber-700',
+        info: 'bg-slate-900 text-slate-50 border-slate-700'
+      };
+      const el = document.createElement('div');
+      el.className = `px-4 py-3 rounded-xl border shadow-lg text-xs font-medium transition-all ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      document.getElementById('toastContainer').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3400);
+    }
+
+    function requestResetWorkspace() {
+      document.getElementById('confirmTitle').textContent = 'Reset Estate Workspace?';
+      document.getElementById('confirmMessage').textContent = 'This clears all uploaded documents, extracted holdings, and audit logs from your browser.';
+      pendingConfirmCallback = () => {
+        appState = { caseMeta: { estateName: '', decedentName: '', dateOfDeath: new Date().toISOString().split('T')[0] }, holdings: [], documentsMeta: [], auditLog: [] };
+        Object.keys(documentStore).forEach(k => delete documentStore[k]);
+        unmappedLinesBuffer = [];
+        localStorage.removeItem(STORAGE_KEY);
+        syncCaseMetaInputs();
+        renderUnmappedLines();
+        renderAll();
+        showToast('Workspace reset.', 'info');
+      };
+      const m = document.getElementById('confirmModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const m = document.getElementById('confirmModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+      pendingConfirmCallback = null;
+    }
+
+    document.getElementById('confirmOkBtn').addEventListener('click', () => {
+      if (typeof pendingConfirmCallback === 'function') pendingConfirmCallback();
+      closeConfirmModal();
+    });
+
+    function syncCaseMetaInputs() {
+      document.getElementById('metaEstateName').value = appState.caseMeta.estateName || '';
+      document.getElementById('metaDecedent').value = appState.caseMeta.decedentName || '';
+      document.getElementById('metaDoD').value = appState.caseMeta.dateOfDeath || '';
+    }
+
+    // ==================== INIT ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      syncCaseMetaInputs();
+
+      // Case Metadata Listeners
+      document.getElementById('metaEstateName').addEventListener('change', e => {
+        appState.caseMeta.estateName = e.target.value.trim(); saveState();
+      });
+      document.getElementById('metaDecedent').addEventListener('change', e => {
+        appState.caseMeta.decedentName = e.target.value.trim(); saveState();
+      });
+      document.getElementById('metaDoD').addEventListener('change', e => {
+        appState.caseMeta.dateOfDeath = e.target.value; saveState();
+        renderValuationDateBanner();
+        logAudit('CASE', 'Updated Date of Death', `Date of Death set to ${e.target.value}.`);
+      });
+
+      // Ledger Filters
+      document.getElementById('ledgerSearch').addEventListener('input', renderMasterLedger);
+      document.getElementById('ledgerFilterClass').addEventListener('change', renderMasterLedger);
+      document.getElementById('ledgerFilterStatus').addEventListener('change', renderMasterLedger);
+
+      // Drag & Drop File Upload
+      const dropZone = document.getElementById('dropZone');
+      const fileInput = document.getElementById('fileInput');
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', e => { handleFilesUpload(e.target.files); fileInput.value = ''; });
+      dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('border-blue-500', 'bg-blue-50/50'); });
+      dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-blue-500', 'bg-blue-50/50'));
+      dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('border-blue-500', 'bg-blue-50/50');
+        handleFilesUpload(e.dataTransfer.files);
+      });
+
+      renderAll();
+      switchTab('upload');
+    });
+  </script>
+</body>
+</html>
